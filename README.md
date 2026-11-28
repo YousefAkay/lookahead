@@ -2,7 +2,8 @@
 
 Lookahead is an app I built to forecast the balance of one chequing account for the next 30
 days. It reads bank CSV exports, sorts every transaction into a category, works out which payments
-repeat, and simulates 500 possible futures from the account's own past weeks. From those it shows
+repeat, and simulates 500 possible futures from the account's own past weeks and its own past
+balance swings. From those it shows
 a likely range for the balance, the chance of dipping below a buffer you choose, and a warning with
 the evidence behind it. It also has a "safe to spend" figure and what-if scenarios. Everything runs
 on your own computer.
@@ -122,13 +123,14 @@ All runs, including the void ones, are in [DECISIONS.md](DECISIONS.md) and
 
 - **Rules written first.** Before each experiment I write down what I will measure and the rule
   for adopting the change, in [DECISIONS.md](DECISIONS.md), commit it, and only then run it. A
-  change that does not pass its rule is not adopted, and every variant I try is counted. So far
-  eight ideas for the forecaster lost and none was adopted: calibrating the range and the dip
-  chance, an income prototype of random lump arrivals, a LightGBM model of everyday spending
-  (worse than the simple weekday average at every horizon), forecasting lump income and repeated
-  large payments, a "renewal draw" for when the next deposit arrives, anchoring the forecast to
-  recent net flow, blending it with "the balance stays the same", and prefilled "Looks right"
-  proposals for recurring payments.
+  change that does not pass its rule is not adopted, and every variant I try is counted. Eight
+  ideas for the forecaster lost first: calibrating the range and the dip chance, an income
+  prototype of random lump arrivals, a LightGBM model of everyday spending (worse than the simple
+  weekday average at every horizon), forecasting lump income and repeated large payments, a
+  "renewal draw" for when the next deposit arrives, anchoring the forecast to recent net flow,
+  blending it with "the balance stays the same", and prefilled "Looks right" proposals for
+  recurring payments. Forecaster v2 lost too. Forecaster v3 passed its rule on a fresh held-out
+  set and is now the default (7 forecaster variants counted for v2 and v3 together).
 - **Synthetic personas.** I generate accounts from rules I wrote, in 8 kinds: students living at
   home, students renting, international students with steady or stretched family money, people
   paid every two weeks or twice a month, workers on a tight budget, a freelancer. 20 are for
@@ -140,7 +142,7 @@ All runs, including the void ones, are in [DECISIONS.md](DECISIONS.md) and
   1990s), split into development and held-out accounts. Source: the PKDD'99 Discovery Challenge
   financial dataset, prepared by Petr Berka and Marta Sochorova. The data is not included here (only
   the account-id split lists in `docs/`); download it yourself.
-- **The held-out test ran once (2026-11-19).** The forecaster was final, and the rules for the test
+- **The held-out test ran once (2026-11-19).** The forecaster (v1) was final, and the rules for the test
   were committed before anything held out was opened
   ([protocol](docs/specs/2026-11-19-held-out-test-protocol.md)). One command first reran the
   development data and had to reproduce the development report exactly. Only then did it score the
@@ -156,8 +158,49 @@ All runs, including the void ones, are in [DECISIONS.md](DECISIONS.md) and
 
 ## Forecaster results
 
-**Development next to held-out.** The final forecaster at 40 weekly origins per persona or account,
-500 futures, alert threshold 35%. Scores use scored origins: those not already below the line,
+**Forecaster v3, on a fresh held-out set (2026-11-28).** The app now uses v3: bank fees placed on
+their real dates, and 40% of the 500 futures replaced by paths built from the account's own
+30-day balance changes in the year before the forecast date. I wrote the adopt rule before
+scoring, chose every setting on development data, and then ran it once on a fresh set nobody had
+opened: 200 new Berka accounts (197 had origins to score) and 10 new synthetic personas of each
+length. On the 197 Berka accounts (6,963 origins), v3's CRPS skill against "the balance stays the
+same" is +32.1%, against +28.4% for v1, and +5.1 points against v1 directly. Its 80% band now
+covers 82.2% of actual balances over the 30 days, up from 60.3%
+([docs/results/v3_fresh_result.md](docs/results/v3_fresh_result.md)).
+
+| Fresh set, v1 → v3 | Synthetic 12 months | Synthetic 24 months | Berka |
+|---|---|---|---|
+| Scored origins (personas or accounts) | 348 (10) | 336 (10) | 6,963 (197) |
+| CRPS skill vs "balance stays", mean of 30 days | +13.9% → +15.9% | +15.8% → +19.1% | +28.4% → +32.1% |
+| CRPS skill vs v1, mean of 30 days | +2.3% | +3.9% | +5.1% |
+| CRPS skill vs random walk, mean of 30 days | +4.2% → +6.3% | +1.1% → +4.9% | +3.9% → +8.8% |
+| 80% band coverage, all 30 days | 57.5% → 75.9% | 60.4% → 78.0% | 60.3% → 82.2% |
+| 80% band coverage, day 30 | 53.7% → 64.1% | 57.4% → 67.9% | 78.7% → 81.2% |
+| Dips with an alert opened before them | 27 → 24 of 41 | 10 → 8 of 31 | 184 → 196 of 328 |
+| Alert precision | 68.4% → 65.8% (of 38) | 100% → 100% (6, then 5) | 36.1% → 41.6% (of 640, then 577) |
+
+Pooled over the three sets, an alert was on before 339 of 400 dips with v3 (v1: 340), and
+precision rose from 38.5% (263 of 684) to 43.5% (270 of 620). v3 alerts at 40% (v1 at 35%),
+re-picked on development data by the same procedure. What did not get better: on the synthetic
+sets the band still covers well under 80% on day 30 (64.1% and 67.9%), and on the 12-month set
+alerts open a little later and are a little less precise. The rule was relative to v1 (closer to
+80%, no loss on day 30, at least +1 point of skill, no real loss in alerts) because v2 had shown an
+absolute 80% target was out of reach on development data. The fresh set is now spent. My
+prediction before scoring was that this variant would win and pass all four conditions, with the
+smallest margin about +2 to +3 points of skill on the 12-month set; it came in at +2.3. Details
+and every number with its n: DECISIONS.md (2026-11-28) and the pre-registration
+([docs/specs/2026-11-28-forecaster-v3-preregistration.md](docs/specs/2026-11-28-forecaster-v3-preregistration.md)).
+
+In the app, the walk futures follow what-ifs too: under a scenario, Safe to spend or a budget
+what-if, each one moves by the average change the what-if makes across the other futures, and
+planned items are added to them. For "no other money" that means taking off the average deposit
+per day, an approximation, because real deposits come in lumps.
+
+**Forecaster v1, before v3.** Everything below in this section is v1 (the forecaster before
+2026-11-28), kept as it was measured.
+
+**Development next to held-out (v1).** v1 at 40 weekly origins per persona or account, 500
+futures, alert threshold 35%. Scores use scored origins: those not already below the line,
 with at least 20 past 30-day windows for the random walk. The numbers are pooled over those origins
 ([docs/results/held_out_2026-11-20.md](docs/results/held_out_2026-11-20.md), where the per-kind and
 per-account averages are too).
@@ -232,14 +275,17 @@ origins where every payment out belongs to a recurring series. Development score
 the synthetic sets: [docs/results/scores_development_2026-11-19.md](docs/results/scores_development_2026-11-19.md).
 
 **Safe to spend.** The largest everyday spending a day that keeps 80% of the futures above the
-buffer until the next expected income. On the 20 development personas (800 origins,
-[docs/results/safe_to_spend_check_2026-11-17.md](docs/results/safe_to_spend_check_2026-11-17.md)),
+buffer until the next expected income. With v3, on the 20 development personas (800 origins,
+[docs/results/safe_to_spend_check_2026-11-28.md](docs/results/safe_to_spend_check_2026-11-28.md)),
 where the amount was tight (at most 2 times the usual spending) and the actual spending stayed at
-or below it, 89% of the origins stayed above the buffer (31 of 35 origins, 10 personas). By the
-rule I wrote before running it, the 80% holds near the edge. 35 origins is a small n, so this says
-the amount is not clearly optimistic, not that it is calibrated.
+or below it, 89% of the origins stayed above the buffer (31 of 35 origins, 9 personas), the same
+share as with v1 (31 of 35, 10 personas). By the rule I wrote before running it, the 80% holds near
+the edge. 35 origins is a small n, so this says the amount is not clearly optimistic, not that it
+is calibrated. Over all origins that spent at or below the amount: 98% (650 of 661, 20 personas),
+as with v1 (665 of 678).
 
-**Alerts.** The app alerts when more than 35% of the futures dip below the buffer. I chose 35%
+**Alerts (v1).** v1 alerted when more than 35% of the futures dip below the buffer (v3: 40%,
+above). I chose 35%
 on the 20 development personas of the 12-month set (52 shortfall episodes, leave one persona out;
 [docs/results/thresholds_raw_2026-11-19.md](docs/results/thresholds_raw_2026-11-19.md)). Caught,
 counted two ways: an alert was on in the 30 days before 47 of 52 dips, and an alert opened before
@@ -249,17 +295,12 @@ threshold chosen on the other personas each time (leave one persona out). With 3
 personas, which is what the development column of the table above shows: precision 76% (22 of 29),
 0.041 false alerts per 30 days. 52 episodes from 8 personas is a small n.
 
-**Forecaster v2 (not adopted, 2026-11-28).** I tried five combinations of four changes to make the
-80% band honest (it covers 57-63% of actual balances, not 80%): fees on their real dates, an own
-spending rate per future, a stretch per day ahead, and a share of random-walk futures. I wrote the
-adopt rule before scoring: 75-85% average coverage and at least 70% on day 30 on all three
-development sets (726, 717 and 7,135 origins). None passed. Fees on their real dates fixed Berka's
-early days (57.0% to 74.9% average coverage; 7,135 origins, 200 accounts), but one stretch for
-everyone could not fit both data sources: wide enough for the synthetic personas meant over 85% on
-Berka. So v1 stays, and the fresh held-out set I had locked for v2 was never opened. I had predicted
-the opposite. The scored report also had a bug in its skill-against-v1 column (records paired by
-position, not by origin); it is corrected in the report, and the outcome does not change. Details:
-[docs/results/v2_dev_2026-11-27.md](docs/results/v2_dev_2026-11-27.md) and DECISIONS.md.
+**Forecaster v2 (not adopted, 2026-11-28).** Five combinations of four changes, scored against an
+absolute target (75-85% average coverage and at least 70% on day 30 on all three development sets:
+726, 717 and 7,135 origins). None passed, so the fresh set stayed closed for v3. I had predicted
+the opposite. A bug in its report's skill-against-v1 column (records paired by position, not by
+origin) is corrected there; the outcome does not change.
+[docs/results/v2_dev_2026-11-27.md](docs/results/v2_dev_2026-11-27.md).
 
 ## How it works
 
@@ -285,6 +326,9 @@ flowchart LR
     E --> N
     N --> O[Scenario page]
 ```
+
+Since v3, 40% of the futures instead replay the account's own balance changes over past 30-day
+stretches (from today's balance), and fees that repeat are placed on their real dates.
 
 Big one-time rows (a tuition payment, a large transfer) are kept out of the weekly draw and listed
 on the page instead, so one event is not repeated every week. Big rows that keep coming back at a
@@ -333,13 +377,14 @@ that an account never ends up on a network by accident.
   old and Czech.
 - The forecast does not expect a first or one-off large payment (tuition, say). For students paid
   in lumps the error is still large.
-- The 80% band is too narrow, and the dip chance is overconfident at the low end.
+- The 80% band is still too narrow on day 30 for the synthetic personas (64-68% with v3 on the
+  fresh set), and the dip chance is overconfident at the low end.
 - One chequing account at a time. Credit cards and other accounts are not modelled.
 - The categorizer numbers rest on small test sets labelled by one person.
 - The held-out test ran once. Its synthetic pools are small (10 personas each), so their numbers
   move a lot with a few dips.
-- On Berka the shortfall alert is noisy at 35%: precision 36% (227 of 627) and 0.24 false alerts
-  per 30 days, well below the bar the threshold was picked for on synthetic data.
+- On Berka the shortfall alert is noisy: precision 41.6% (240 of 577) with v3 on the fresh set,
+  36.1% with v1, well below the bar the threshold was picked for on synthetic data.
 - The forecast is too optimistic about the lowest balance, more so on held-out synthetic personas.
 
 Estimates for personal budgeting. Not financial advice.
