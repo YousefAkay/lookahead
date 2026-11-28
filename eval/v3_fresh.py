@@ -225,20 +225,27 @@ def _berka_job(args: tuple[int, Any, Record, Attempt | None, bool]) -> Record:
             conn.close()
 
 
+def berka_accounts(ids: dict[str, list[Any]]) -> list[int]:
+    """The Berka accounts as integers: the development list gives them as text, the raw table
+    keys them by number (a mismatch would silently drop every account)."""
+    return [int(a) for a in ids["berka"]]
+
+
 def compute(ids: dict[str, list[Any]], berka_dir: Path, jobs: int, frozen: Record,
             attempt: Attempt | None, fresh: bool) -> dict[str, list[Record]]:  # fmt: skip
     """Every unit's results, development (`fresh` False) or fresh (inside an open attempt)."""
     if fresh:
         check_open(attempt)
     table = load_berka(berka_dir)
-    table = table[table["account_id"].isin(set(ids["berka"]))].reset_index(drop=True)
+    accounts = berka_accounts(ids)
+    table = table[table["account_id"].isin(set(accounts))].reset_index(drop=True)
     frames = {a: g.reset_index(drop=True) for a, g in table.groupby("account_id")}
     out: dict[str, list[Record]] = {}
     with ProcessPoolExecutor(max_workers=jobs) as ex:
         futures = {s: [ex.submit(_synthetic_job, (pid, s, frozen, attempt, fresh))
                        for pid in ids[s]] for s in ("12", "long")}  # fmt: skip
         futures["berka"] = [ex.submit(_berka_job, (int(a), frames[a], frozen, attempt, fresh))
-                            for a in ids["berka"] if a in frames]  # fmt: skip
+                            for a in accounts if a in frames]  # fmt: skip
         for s in SETS:
             out[s] = []
             for n, f in enumerate(futures[s], 1):

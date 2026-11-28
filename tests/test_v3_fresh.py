@@ -333,3 +333,7 @@ def test_the_dry_run_problems_name_saved_differences_and_v1(
     assert v3_fresh.dry_run_problems({"12": units}) == [
         "12: v1 does not reproduce its development numbers"
     ]
+
+
+def test_berka_accounts_are_matched_as_numbers_whether_listed_as_text_or_not() -> None:
+    assert v3_fresh.berka_accounts({"berka": ["30", 4512]}) == [30, 4512]
