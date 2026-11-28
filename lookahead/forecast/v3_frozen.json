@@ -1,0 +1,9 @@
+{
+ "variant": "F+d",
+ "prereg": "592f324",
+ "code": "02f2d88",
+ "walk_share": 0.4,
+ "walk_any_history": true,
+ "fee_dates": true,
+ "own_rate": false
+}
