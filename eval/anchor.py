@@ -59,7 +59,7 @@ from eval.metrics import alert_metrics, forecast_metrics
 from eval.personas_db import persona_db
 from eval.thresholds import THRESHOLDS
 from eval.thresholds_raw import choose, curve
-from lookahead.forecast.path import DEFAULT_OPTIONS, Forecast, forecaster_settings
+from lookahead.forecast.path import V1_OPTIONS, Forecast, forecaster_settings
 from lookahead.generator.archetypes import assert_development_only, development_ids
 
 VARIANTS = {"1": 1.0, "0.5": 0.5}
@@ -121,7 +121,7 @@ def anchor_origin(
     """One origin: the default forecast, the anchoring's inputs, and both variants."""
     record, paths, f = run_origin_full(
         conn, account, "synthetic", origin, futures, archetype, False, keep_paths=True,
-        options=DEFAULT_OPTIONS,
+        options=V1_OPTIONS,
     )  # fmt: skip
     return finish_origin(conn, account, origin, record, np.asarray(paths, dtype=float), f)
 
@@ -156,7 +156,7 @@ def settings_for(futures: int, seed: int, persona_id: str) -> dict[str, Any]:
     return {"futures": futures, "seed": seed, "method": METHOD, "plan": PLAN,
             "variants": VARIANTS, "window": ah.WINDOW_DAYS, "min_history": ah.MIN_HISTORY_DAYS,
             "min_rows": ah.MIN_ROWS, **version_settings(persona_id),
-            "forecaster": forecaster_settings(DEFAULT_OPTIONS)}  # fmt: skip
+            "forecaster": forecaster_settings(V1_OPTIONS)}  # fmt: skip
 
 
 def saved_origins(path: Path) -> set[str]:

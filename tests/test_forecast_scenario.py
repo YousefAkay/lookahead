@@ -9,7 +9,7 @@ import pytest
 
 from lookahead.calendar_rules import monthly_date, shift_to_business_day
 from lookahead.db import connect
-from lookahead.forecast.path import Forecast, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, Forecast, ForecastOptions, build_forecast
 from lookahead.forecast.scenario import (
     ExtraItem,
     MovedBill,
@@ -66,11 +66,15 @@ def forecast(db: Path) -> Forecast:
     return built
 
 
-def with_planned(db: Path, items: list[tuple[date, int, str]]) -> Forecast:
+def with_planned(
+    db: Path, items: list[tuple[date, int, str]], options: ForecastOptions | None = None
+) -> Forecast:  # fmt: skip
     c = connect(db)
     for day, cents, what in items:
         add_planned(c, ACCOUNT, day, cents, what, date(2026, 9, 29))
-    built = build_forecast(c, ACCOUNT, "weekday")
+    built = build_forecast(
+        c, ACCOUNT, "weekday", **({} if options is None else {"options": options})
+    )
     assert built is not None and built.simulation is not None
     return built
 
@@ -80,7 +84,10 @@ def test_a_scenario_with_no_changes_gives_exactly_the_original(forecast: Forecas
     assert result.modified == result.original == forecast.simulation
 
 
-def test_no_other_money_expected_leaves_only_planned_items_as_money_in(forecast: Forecast) -> None:
+def test_no_other_money_expected_leaves_only_planned_items_as_money_in(db: Path) -> None:
+    """With v1 selected (v3's walk futures lose the average deposit: test_v3_default.py)."""
+    forecast = build_forecast(connect(db), ACCOUNT, "weekday", options=V1_OPTIONS)
+    assert forecast is not None
     result = run_scenario(forecast, Scenario(no_other_money=True))
     original, modified = result.original, result.modified
     assert modified.p50 == original.median_without  # same draws, deposits off
@@ -90,7 +97,7 @@ def test_no_other_money_expected_leaves_only_planned_items_as_money_in(forecast:
 
 
 def test_a_planned_deposit_still_counts_when_other_money_is_off(db: Path) -> None:
-    base = with_planned(db, [(date(2026, 10, 10), 2000000, "Family, for the term")])
+    base = with_planned(db, [(date(2026, 10, 10), 2000000, "Family, for the term")], V1_OPTIONS)
     result = run_scenario(base, Scenario(no_other_money=True))
     for k, day in enumerate(result.modified.days):
         assert result.modified.p50[k] == result.original.median_without[k]

@@ -31,7 +31,7 @@ from eval.berka_gate import load
 from eval.berka_split import assert_development_only as berka_development_only
 from eval.berka_split import development_accounts
 from eval.personas_db import persona_db
-from lookahead.forecast.path import DEFAULT_OPTIONS, Forecast, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, Forecast, build_forecast
 from lookahead.generator.archetypes import assert_development_only, development_ids
 
 WINDOW_DAYS = 91
@@ -45,7 +45,7 @@ REPORT = Path("docs/results/anchor_history_2026-10-17.md")
 
 def unscheduled_count(conn: sqlite3.Connection, account: str, origin: date) -> dict[str, int]:
     """History in days before the origin and the unscheduled rows of the last 91 days."""
-    f = build_forecast(conn, account, "weekday", origin, None, 30, 10, options=DEFAULT_OPTIONS)
+    f = build_forecast(conn, account, "weekday", origin, None, 30, 10, options=V1_OPTIONS)
     return count_from_forecast(conn, account, origin, f)
 
 

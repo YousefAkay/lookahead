@@ -34,13 +34,14 @@ from datetime import date, timedelta
 from lookahead.forecast.schedule import MOVED_NOTE, OVERDUE_MARK, ScheduledItem
 from lookahead.forecast.spending import constant_path
 from lookahead.forecast.start import ForecastStart
-from lookahead.forecast.v2 import mix_walk, stretch
+from lookahead.forecast.v2 import mix_walk, stretch, walk_shift
 from lookahead.recurring_store import Stored, rent_rule_of
 from lookahead.rent import cycle_start, draw_rent_date
 
 N_FUTURES = 500
 POOL_DAYS = 91  # the last 13 weeks
 BLOCK = 7
+PLANNED_PREFIX = "planned|"  # the series key of a planned item I entered (schedule.py)
 
 
 @dataclass(frozen=True)
@@ -255,15 +256,27 @@ def _renewal_arrivals(
     return out
 
 
-def run(
-    inputs: SimulationInputs, spending_cut: SpendingCut | None = None, keep_paths: bool = False,
-    future_cuts: Sequence[Sequence[int]] | None = None,
-) -> Simulation:  # fmt: skip
-    """Run the futures for these inputs, optionally with a cut in everyday spending.
-    `keep_paths` keeps every future's daily balance (with deposits), for the calibration step;
-    the app does not ask for them. `future_cuts[f][k]` (cents, used by the budgets' "stay on
-    budget" what-if) is taken off future f's everyday spending on forecast day k; a negative
-    value puts some back. None changes nothing."""
+def planned_shift(items: Sequence[ScheduledItem], first_day: date, horizon: int) -> list[int]:
+    """The planned items I entered, as a running total per forecast day (cents; all zero when
+    there are none). Planned items are placed exactly on their day in every drawn future."""
+    daily = [0] * horizon
+    for item in items:
+        k = (item.day - first_day).days
+        if item.series_key.startswith(PLANNED_PREFIX) and 0 <= k < horizon:
+            daily[k] += item.cents
+    total, out = 0, []
+    for cents in daily:
+        total += cents
+        out.append(total)
+    return out
+
+
+def _draw(
+    inputs: SimulationInputs, spending_cut: SpendingCut | None,
+    future_cuts: Sequence[Sequence[int]] | None,
+) -> tuple[list[list[int]], list[list[int]], tuple[date, ...], int]:  # fmt: skip
+    """Every future's daily balance as drawn (with and without irregular deposits), before any
+    stretch or walk futures; the forecast days; how many past weeks the draws come from."""
     start, futures, seed = inputs.start, inputs.futures, inputs.seed
     horizon = (start.last_day - start.first_day).days + 1
     days = tuple(start.first_day + timedelta(days=k) for k in range(horizon))
@@ -334,11 +347,45 @@ def run(
             b.append(base)
         with_dep.append(a)
         without.append(b)
+    return with_dep, without, days, len(pool)
+
+
+def run(
+    inputs: SimulationInputs, spending_cut: SpendingCut | None = None, keep_paths: bool = False,
+    future_cuts: Sequence[Sequence[int]] | None = None, base: SimulationInputs | None = None,
+) -> Simulation:  # fmt: skip
+    """Run the futures for these inputs, optionally with a cut in everyday spending.
+    `keep_paths` keeps every future's daily balance (with deposits), for the calibration step;
+    the app does not ask for them. `future_cuts[f][k]` (cents, used by the budgets' "stay on
+    budget" what-if) is taken off future f's everyday spending on forecast day k; a negative
+    value puts some back. None changes nothing.
+
+    A what-if is a spending cut, future cuts, or `base` (the inputs as things are now, when
+    `inputs` are a changed copy of them: the Scenario page and Safe to spend). Walk futures are
+    past balance changes replayed whole, so no part of them can be changed; under a what-if each
+    walk future is shifted, day by day, by the average change the what-if makes across all the
+    drawn futures (with it minus without it). For "no other money" this takes the average deposit
+    per day off the walk futures: an approximation, because real deposits come in lumps. The
+    planned items I entered (as things are now) are added to every walk future on their days,
+    since the past it replays holds no such item. With no what-if and no planned item, walk
+    futures are left exactly as drawn: the frozen v3."""
+    start, futures, seed = inputs.start, inputs.futures, inputs.seed
+    horizon = (start.last_day - start.first_day).days + 1
+    with_dep, without, days, weeks_drawn = _draw(inputs, spending_cut, future_cuts)
+    shift: list[int] | None = None
+    if inputs.walk_paths and round(inputs.walk_share * futures) > 0 and with_dep:
+        as_now_inputs = base if base is not None else inputs
+        parts = [planned_shift(as_now_inputs.items, start.first_day, horizon)]
+        if spending_cut is not None or future_cuts is not None or base is not None:
+            as_now, _, _, _ = _draw(as_now_inputs, None, None)
+            parts.append(walk_shift(with_dep, as_now))
+        if any(any(part) for part in parts):
+            shift = [sum(day) for day in zip(*parts, strict=True)]
 
     # v2's b and d change the main futures only (pre-registration, section 8): the "without
     # irregular deposits" futures stay as drawn. Nothing changes when they are off.
     with_dep = mix_walk(stretch(with_dep, inputs.stretch), inputs.walk_paths, inputs.walk_share,
-                        seed)  # fmt: skip
+                        seed, shift)  # fmt: skip
 
     def share(paths: list[list[int]], limit: int) -> float:
         return sum(min(p) < limit for p in paths) / len(paths) if paths else 0.0
@@ -352,6 +399,6 @@ def run(
         share(with_dep, 0), share(without, 0),
         _percentile([min(p) for p in with_dep], 0.5) if with_dep else start.balance_cents,
         _percentile([min(p) for p in without], 0.5) if without else start.balance_cents,
-        len(pool), tuple(sorted(min(p) for p in with_dep)),
+        weeks_drawn, tuple(sorted(min(p) for p in with_dep)),
         tuple(tuple(p) for p in with_dep) if keep_paths else (),
     )  # fmt: skip

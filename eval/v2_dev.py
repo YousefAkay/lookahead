@@ -41,7 +41,7 @@ from eval.berka_split import development_accounts
 from eval.metrics import alert_metrics
 from eval.personas_db import persona_db
 from eval.thresholds_raw import choose, curve, leave_one_out, stop_conditions
-from lookahead.forecast.path import DEFAULT_OPTIONS, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 from lookahead.forecast.v2 import mix_walk, stretch
 from lookahead.generator.archetypes import assert_development_only, development_ids
 
@@ -62,8 +62,8 @@ MAX_WINDOWS = 336  # at most 365 - 30 + 1 windows of 30 days in the 365 days bef
 def options_of(raw: str) -> Any:
     from dataclasses import replace
 
-    return {"v1": DEFAULT_OPTIONS, "F": replace(DEFAULT_OPTIONS, fee_dates=True),
-            "Fa": replace(DEFAULT_OPTIONS, fee_dates=True, own_rate=True)}[raw]  # fmt: skip
+    return {"v1": V1_OPTIONS, "F": replace(V1_OPTIONS, fee_dates=True),
+            "Fa": replace(V1_OPTIONS, fee_dates=True, own_rate=True)}[raw]  # fmt: skip
 
 
 # --- simulate ---

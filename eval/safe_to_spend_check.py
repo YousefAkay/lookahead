@@ -22,6 +22,7 @@ from typing import Any
 from eval.backtest import origins, realized_balances
 from eval.personas_db import persona_db
 from lookahead.flows import Txn, flow_types
+from lookahead.forecast.path import DEFAULT_OPTIONS, V1_OPTIONS, V3_OPTIONS
 from lookahead.forecast.spending import spending_by_day
 from lookahead.generator.archetypes import assert_development_only, development_ids
 from lookahead.recurring_store import series_as_of
@@ -72,6 +73,12 @@ def check_persona(persona_id: str) -> list[Record]:
                 "below_at_origin": s.start_balance_cents < s.buffer_cents,
             })  # fmt: skip
     return out
+
+
+def forecaster_name() -> str:
+    """v1 or v3 by the app's default options (safe_to_spend uses the default)."""
+    named = {V1_OPTIONS: "v1", V3_OPTIONS: "v3 (fees on their real dates + 40% walk futures)"}
+    return named.get(DEFAULT_OPTIONS, "another forecaster")
 
 
 def _share(rows: list[Record]) -> str:
@@ -128,6 +135,7 @@ def report(records: list[Record]) -> str:
         f"origins: {len(records)} origins, {len({r['persona'] for r in records})} personas. "
         "Stayed above = the observed closing balance was at or above the buffer on every day of "
         "the window.", "",
+        f"Forecaster: {forecaster_name()} (the app's default when the check ran).", "",
         f"Near the edge = a safe amount at most {NEAR_EDGE_TIMES} times the usual everyday "
         "spending (DECISIONS, 2026-11-17, written before the run).", "",
         "| Origins | Stayed above the buffer |", "|---|---|",

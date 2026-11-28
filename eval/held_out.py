@@ -45,7 +45,7 @@ from eval.berka_scores import CORE_ROWS, account_records, summary_core
 from eval.berka_split import development_accounts, held_out_accounts, load_split
 from eval.metrics import alert_metrics
 from eval.personas_db import persona_db
-from lookahead.alerts import PROBABILITY_THRESHOLD
+from lookahead.alerts import V1_THRESHOLD as PROBABILITY_THRESHOLD  # v1 run, v1 threshold
 from lookahead.generator.archetypes import ALL_HELD_OUT, HELD_OUT, LONG_HELD_OUT, development_ids
 
 PROTOCOL = Path("docs/specs/2026-11-19-held-out-test-protocol.md")

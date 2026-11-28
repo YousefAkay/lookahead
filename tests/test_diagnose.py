@@ -10,7 +10,7 @@ import pytest
 
 from eval.diagnose import expected_from_pool, origin_parts, part_of
 from eval.personas_db import persona_db
-from lookahead.forecast.path import build_forecast
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 from lookahead.generator.schedules import GeneratedTxn
 
 
@@ -51,7 +51,7 @@ def test_parts_add_up_to_the_mean_of_the_futures(tmp_path: Path) -> None:
         origin = date(2026, 2, 2)
         parts = origin_parts(db, origin, 100)
         forecast = build_forecast(db.conn, "v2-SAL-01", "weekday", origin, None, 30, 4000,
-                                  keep_paths=True)  # fmt: skip
+                                  keep_paths=True, options=V1_OPTIONS)  # a v1 study  # fmt: skip
         assert forecast is not None and forecast.simulation is not None
         mean_30 = sum(p[-1] for p in forecast.simulation.paths) / 4000
     expected_30 = parts["start_cents"] + sum(parts["expected"].values())

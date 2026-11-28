@@ -23,7 +23,7 @@ from typing import Any
 from eval.backtest import HORIZON, METHOD, origins, realized_balances
 from eval.personas_db import PersonaDb, persona_db
 from lookahead.flows import Txn, flow_types
-from lookahead.forecast.path import Forecast, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, Forecast, build_forecast
 from lookahead.forecast.simulate import BLOCK, pool_week_starts
 from lookahead.forecast.spending import BigEvent, _streams
 from lookahead.generator.schedules import GeneratedTxn
@@ -105,7 +105,8 @@ def _event_status(event: BigEvent) -> str:
 def origin_parts(db: PersonaDb, origin: date, futures: int) -> dict[str, Any]:
     """Expected and happened, by part, for one origin; and the treatment of watched rows."""
     conn, pid, labels = db.conn, db.persona.persona.persona_id, db.labels
-    forecast: Forecast | None = build_forecast(conn, pid, METHOD, origin, None, HORIZON, futures)
+    forecast: Forecast | None = build_forecast(conn, pid, METHOD, origin, None, HORIZON, futures,
+                                               options=V1_OPTIONS)  # a v1 study  # fmt: skip
     if forecast is None or forecast.simulation is None or forecast.inputs is None:
         raise ValueError(f"no forecast for {pid} as of {origin}")
     start = forecast.start

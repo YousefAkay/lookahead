@@ -54,8 +54,8 @@ from eval.berka import build_db, dip_line_cents, origin_dates
 from eval.berka_gate import load as load_berka
 from eval.berka_scores import summary_core
 from eval.metrics import alert_metrics
-from lookahead.alerts import PROBABILITY_THRESHOLD
-from lookahead.forecast.path import DEFAULT_OPTIONS, build_forecast
+from lookahead.alerts import V1_THRESHOLD as PROBABILITY_THRESHOLD  # v1 run, v1 threshold
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 
 PREREG_FILE = Path("docs/specs/2026-11-28-forecaster-v3-preregistration.md")
 APPROVED = "16954b4"  # the commit that approved the pre-registration (readings recorded)
@@ -116,7 +116,7 @@ def dev_ids() -> dict[str, list[Any]]:
 def _frozen_options(frozen: Record) -> Any:
     from dataclasses import replace
 
-    return replace(DEFAULT_OPTIONS, fee_dates=True, own_rate=bool(frozen["own_rate"]),
+    return replace(V1_OPTIONS, fee_dates=True, own_rate=bool(frozen["own_rate"]),
                    walk_share=float(frozen["walk_share"]), walk_any_history=True)  # fmt: skip
 
 

@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from statistics import median
 
-from lookahead.forecast.path import Forecast, build_forecast
+from lookahead.forecast.path import Forecast, ForecastOptions, build_forecast
 from lookahead.forecast.simulate import BLOCK, _percentile, pool_week_starts, run, week_draws
 from lookahead.forecast.start import HORIZON_DAYS, forecast_start
 from lookahead.taxonomy import CATEGORIES
@@ -349,15 +349,19 @@ def waiting_proposals(shown: Sequence[Shown]) -> dict[str, int]:
 
 def budget_forecast(
     conn: sqlite3.Connection, account: str, key: bytes | None = None, as_of: date | None = None,
-    futures: int | None = None,
+    futures: int | None = None, options: ForecastOptions | None = None,
 ) -> Forecast | None:  # fmt: skip
     """The default forecast (weekday estimate), long enough to reach the month's last day: 30
-    days, or 31 for a 31-day month seen from its 1st. Its first 30 days are the usual forecast's."""
+    days, or 31 for a 31-day month seen from its 1st. Its walk futures (v3) come from windows of
+    its own length (31 days in that case; pre-registration reading 13), so only with no walk
+    futures (`options=V1_OPTIONS`) are its first 30 days exactly the usual forecast's."""
     start = forecast_start(conn, account, as_of)
     if start is None:
         return None
     need = (month_end(start.first_day) - start.first_day).days + 1
-    extra = {} if futures is None else {"futures": futures}
+    extra: dict[str, object] = {} if futures is None else {"futures": futures}
+    if options is not None:
+        extra["options"] = options
     return build_forecast(conn, account, "weekday", as_of, key,
                           horizon_days=max(HORIZON_DAYS, need), **extra)  # fmt: skip
 

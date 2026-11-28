@@ -115,7 +115,7 @@ def test_the_page_without_real_results_says_run_locally(
     assert set(forecast["Synthetic, held out"]) == {"not run yet"}
     assert set(forecast["Real"]) == {"run locally"}
     text = "\n".join(str(m.value) for m in at.markdown)
-    assert "run locally on the current forecaster; the saved results may be from an older" in text
+    assert "run locally; these scripts score forecaster v1, and the saved results may be" in text
     assert "Known limitations" in text and "Categorizer" in text
     assert "Not financial advice" in text
     assert text.count("shelved: not used by the app") == 2  # reliability and threshold cards

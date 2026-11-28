@@ -52,7 +52,7 @@ from eval.metrics import alert_metrics, load_records
 from eval.personas_db import persona_db
 from eval.thresholds import THRESHOLDS
 from eval.thresholds_raw import choose, curve
-from lookahead.forecast.path import DEFAULT_OPTIONS, forecaster_settings
+from lookahead.forecast.path import V1_OPTIONS, forecaster_settings
 from lookahead.generator.archetypes import assert_development_only, development_ids, is_long
 
 OUT = Path("data/backtest/exp1")
@@ -141,7 +141,7 @@ def scored_record(
     """The default forecast at `origin` with its paths, and the extra numbers of this experiment."""
     record, paths = run_origin_with_paths(
         conn, pid, "synthetic", origin, futures, archetype, False, keep_paths=True,
-        options=DEFAULT_OPTIONS,
+        options=V1_OPTIONS,
     )  # fmt: skip
     draws = np.asarray(paths, dtype=float)  # (futures, days)
     realized = np.asarray(record["realized"], dtype=float)
@@ -177,7 +177,7 @@ def run_persona(
     settings = {"futures": futures, "seed": seed, "method": METHOD, "plan": PLAN,
                 "quantiles": list(QUANTILES), "lookback": LOOKBACK_DAYS,
                 "min_windows": MIN_WINDOWS, **version_settings(pid),
-                "forecaster": forecaster_settings(DEFAULT_OPTIONS)}  # fmt: skip
+                "forecaster": forecaster_settings(V1_OPTIONS)}  # fmt: skip
     _check_settings(out_dir / f"{pid}.meta.json", settings)
     done: set[str] = set()
     if path.exists():

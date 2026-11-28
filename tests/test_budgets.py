@@ -37,6 +37,7 @@ from lookahead.budgets import (
 )
 from lookahead.corrections import correct_row
 from lookahead.db import connect
+from lookahead.forecast.path import V1_OPTIONS
 from lookahead.forecast.simulate import BLOCK, SpendingCut, pool_week_starts, run, week_draws
 from lookahead.ingest.scotiabank import parse_export
 from lookahead.ingest.store import store_exports
@@ -248,8 +249,10 @@ def test_the_categories_of_each_day_add_up_to_the_futures_everyday_spending(
 ) -> None:
     """In every future, on every forecast day, the parts by category (with the part in no budget
     category) add up to the everyday spending `run` used that day, to the cent: cutting the sum
-    of the parts gives the same futures as cutting all spending."""
-    f = budget_forecast(conn, account, None, as_of, futures=FUTURES)
+    of the parts gives the same futures as cutting all spending. With v1 selected: under v3 the
+    fees F draws with their week join the everyday spending but no category row (fees were never
+    in a budget category), and walk futures move by the average cut (tests/test_v3_default.py)."""
+    f = budget_forecast(conn, account, None, as_of, futures=FUTURES, options=V1_OPTIONS)
     assert f is not None and f.inputs is not None
     category_of = {r.row_id: r.category for r in category_rows(conn, account, as_of)}
     horizon = len(f.days)

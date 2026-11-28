@@ -49,6 +49,7 @@ from app.theme import (  # noqa: E402
 )
 from lookahead import demo_mode  # noqa: E402
 from lookahead.alerts import (  # noqa: E402
+    PROBABILITY_THRESHOLD,
     RULE_LABEL,
     alert_message,
     dismiss,
@@ -279,7 +280,8 @@ with st.container(border=True, key="card-alerts"):
         '<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">'
         f"<h2>Shortfall alerts</h2>{tag_html(RULE_LABEL, 'neutral')}</div>"
         '<p class="la-note">The rule, chosen on made-up development accounts: alert when the '
-        "chance of dipping below your buffer is above 35%, or the middle future's lowest balance "
+        f"chance of dipping below your buffer is above {PROBABILITY_THRESHOLD:.0%}, or the middle "
+        "future's lowest balance "
         "is below it. Alerts follow the weekday average.</p>",
         unsafe_allow_html=True,
     )
@@ -674,6 +676,23 @@ with st.container(key="evidence"):
                 f"future on the last day: {money(sim.p50[-1], markdown=True)} with irregular "
                 f"deposits, {money(sim.median_without[-1], markdown=True)} without."
             )
+            inputs = forecast.inputs
+            walks = round(inputs.walk_share * sim.futures) if inputs and inputs.walk_paths else 0
+            if walks:
+                st.markdown(
+                    f"- **Futures from your own balance:** {walks} of the {sim.futures} futures "
+                    "instead replay how your balance actually moved over a past stretch of the "
+                    f"same length, from the last year ({len(inputs.walk_paths)} stretches here), "
+                    "starting from today's balance. They widen the range to what your account "
+                    "has really done. Planned items and what-ifs move them too; for 'no other "
+                    "money' they lose the average deposit per day, an approximation, because "
+                    "real deposits come in lumps."
+                )
+            if inputs is not None and inputs.fee_path is not None:
+                st.markdown(
+                    "- **Bank fees:** a fee that repeats on a regular day is placed on that day; "
+                    "the others come with the past week each future draws."
+                )
         for s in forecast.series:
             rule = rent_rule_of(s)
             if rule is not None and s.active and s.status != "rejected":

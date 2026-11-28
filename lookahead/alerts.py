@@ -28,11 +28,16 @@ from datetime import date
 from typing import Any
 
 from lookahead.chance import chance_text
-from lookahead.forecast.path import Forecast
+from lookahead.forecast.path import V1_OPTIONS, Forecast, ForecastOptions
 from lookahead.forecast.simulate import Simulation
 
 RULE_LABEL = "chosen on development data"
-PROBABILITY_THRESHOLD = 0.35  # alert when the chance of dipping below the buffer is above this
+# Alert when the chance of dipping below the buffer is above the threshold. Each forecaster has
+# its own, picked on development data by the 43cc156 procedure: v1 0.35, v3 0.40 (02a3ee5). The
+# app uses v3's (the default forecaster); `threshold_for` gives v1's when v1 is chosen.
+V1_THRESHOLD = 0.35
+V3_THRESHOLD = 0.40
+PROBABILITY_THRESHOLD = V3_THRESHOLD
 BANDS = (0.20, 0.50, 0.80)  # a probability crossing one of these is a material change
 MATERIAL_LOW_CENTS = 10_000  # the low moving by this much (a $100 step) is a material change
 DATE_SHIFT_DAYS = 3  # the low coming this many days earlier or later is a material change
@@ -93,9 +98,16 @@ def band_of(probability: float) -> int:
     return sum(probability > edge for edge in BANDS)
 
 
-def should_alert(sim: Simulation, buffer_cents: int) -> bool:
+def threshold_for(options: ForecastOptions) -> float:
+    """The alert threshold that goes with a forecaster: v1's for v1, v3's otherwise."""
+    return V1_THRESHOLD if options == V1_OPTIONS else PROBABILITY_THRESHOLD
+
+
+def should_alert(
+    sim: Simulation, buffer_cents: int, threshold: float = PROBABILITY_THRESHOLD
+) -> bool:  # fmt: skip
     """The alert rule."""
-    return sim.shortfall_probability > PROBABILITY_THRESHOLD or (
+    return sim.shortfall_probability > threshold or (
         sim.median_lowest_cents < buffer_cents
     )
 

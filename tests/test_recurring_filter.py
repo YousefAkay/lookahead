@@ -9,7 +9,7 @@ import pytest
 
 from lookahead.db import connect
 from lookahead.forecast import path as path_module
-from lookahead.forecast.path import ForecastOptions, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, ForecastOptions, build_forecast
 from lookahead.forecast.recurring_filter import (
     RecurringFix,
     is_possibly_ended,
@@ -178,7 +178,8 @@ def test_the_default_is_a_and_b_and_off_changes_only_what_is_possibly_ended_by_b
     persona_conn,  # type: ignore[no-untyped-def]
 ) -> None:
     origin = date(2026, 6, 1)
-    default = build_forecast(persona_conn, "acct", "weekday", origin, None, 30, 60)
+    default = build_forecast(persona_conn, "acct", "weekday", origin, None, 30, 60,
+                             options=V1_OPTIONS)  # the fix's default, on v1  # fmt: skip
     on = build_forecast(persona_conn, "acct", "weekday", origin, None, 30, 60, options=ON)
     off = build_forecast(persona_conn, "acct", "weekday", origin, None, 30, 60, options=OFF)
     assert default is not None and on is not None and off is not None

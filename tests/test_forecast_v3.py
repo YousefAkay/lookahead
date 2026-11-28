@@ -11,7 +11,7 @@ import pytest
 
 from eval import v2_dev, v3_dev
 from eval.baselines import random_walk_paths
-from lookahead.forecast.path import DEFAULT_OPTIONS, build_forecast, forecaster_settings
+from lookahead.forecast.path import V1_OPTIONS, build_forecast, forecaster_settings
 from lookahead.forecast.v2 import closing_balances, walk_windows
 from tests.test_forecast_v2 import ACCOUNT, _fake_sets, account, insert
 
@@ -35,7 +35,7 @@ def test_without_the_year_rule_too_few_windows_still_give_no_walk() -> None:
 
 
 def _short(conn, as_of: date, **changes: object):  # type: ignore[no-untyped-def]
-    opts = replace(DEFAULT_OPTIONS, walk_share=0.5, **changes)
+    opts = replace(V1_OPTIONS, walk_share=0.5, **changes)
     f = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
                        options=opts)  # fmt: skip
     assert f is not None and f.inputs is not None and f.simulation is not None
@@ -48,7 +48,8 @@ def test_walk_any_history_turns_d_on_under_a_year_and_off_it_stays_v2(tmp_path: 
     v2_mode = _short(conn, as_of)
     v3_mode = _short(conn, as_of, walk_any_history=True)
     assert v2_mode.inputs.walk_paths == ()
-    plain = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True)
+    plain = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
+                           options=V1_OPTIONS)  # fmt: skip
     assert plain is not None and v2_mode.simulation == plain.simulation  # d off under a year
     closing = closing_balances(conn, ACCOUNT, as_of)
     expected = random_walk_paths(closing)
@@ -67,10 +68,10 @@ def test_walk_any_history_reads_nothing_after_the_forecast_date(tmp_path: Path) 
 
 
 def test_the_settings_record_the_new_mode_only_when_it_is_on() -> None:
-    assert "v2" not in forecaster_settings(DEFAULT_OPTIONS)
-    v2_only = forecaster_settings(replace(DEFAULT_OPTIONS, fee_dates=True, walk_share=0.3))
+    assert "v2" not in forecaster_settings(V1_OPTIONS)
+    v2_only = forecaster_settings(replace(V1_OPTIONS, fee_dates=True, walk_share=0.3))
     assert "walk_any_history" not in v2_only["v2"]  # v2's saved settings stay valid
-    v3 = forecaster_settings(replace(DEFAULT_OPTIONS, fee_dates=True, walk_share=0.3,
+    v3 = forecaster_settings(replace(V1_OPTIONS, fee_dates=True, walk_share=0.3,
                                      walk_any_history=True))  # fmt: skip
     assert v3["v2"]["walk_any_history"] is True
 
@@ -322,9 +323,9 @@ def test_the_harness_futures_are_the_apps_futures_with_the_new_mode_on(tmp_path:
     conn = account(tmp_path, [])
     as_of = date(2026, 5, 1)  # under a year of history
     plain_f = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
-                             options=replace(DEFAULT_OPTIONS, fee_dates=True))  # fmt: skip
+                             options=replace(V1_OPTIONS, fee_dates=True))  # fmt: skip
     app = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
-                         options=replace(DEFAULT_OPTIONS, fee_dates=True, walk_share=0.3,
+                         options=replace(V1_OPTIONS, fee_dates=True, walk_share=0.3,
                                          walk_any_history=True))  # fmt: skip
     assert plain_f is not None and plain_f.simulation is not None
     assert app is not None and app.simulation is not None
@@ -348,7 +349,7 @@ def test_the_harness_futures_equal_the_apps_for_both_variants_and_a_year_of_hist
 
     conn = account(tmp_path, [])
     own = variant == "F+a+d"
-    base = replace(DEFAULT_OPTIONS, fee_dates=True, own_rate=own)
+    base = replace(V1_OPTIONS, fee_dates=True, own_rate=own)
     plain = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
                            options=base)  # fmt: skip
     app = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,

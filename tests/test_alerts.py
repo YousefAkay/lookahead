@@ -11,8 +11,11 @@ from lookahead.alerts import (
     BANDS,
     DATE_SHIFT_DAYS,
     MATERIAL_LOW_CENTS,
+    PROBABILITY_THRESHOLD,
     RULE_LABEL,
     SAME_LOW_DAYS,
+    V1_THRESHOLD,
+    V3_THRESHOLD,
     Snapshot,
     active_alert,
     alert_message,
@@ -25,9 +28,16 @@ from lookahead.alerts import (
     restore,
     should_alert,
     snapshot_of,
+    threshold_for,
 )
 from lookahead.db import connect
-from lookahead.forecast.path import Forecast, ForecastDay
+from lookahead.forecast.path import (
+    DEFAULT_OPTIONS,
+    V1_OPTIONS,
+    V3_OPTIONS,
+    Forecast,
+    ForecastDay,
+)
 from lookahead.forecast.schedule import ScheduledItem
 from lookahead.forecast.simulate import Simulation
 from lookahead.forecast.spending import BigEvent
@@ -78,18 +88,28 @@ def conn(tmp_path: Path) -> sqlite3.Connection:
     return connect(tmp_path / "a.db")
 
 
-# --- The rule (35 percent, chosen 2026-11-19) ---
+# --- The rule (v3's 40 percent, chosen 2026-11-28; v1's 35 percent, 2026-11-19) ---
 
 
 def test_the_rule_says_where_it_was_chosen() -> None:
     assert RULE_LABEL == "chosen on development data"
 
 
-def test_alert_when_the_chance_is_above_thirty_five_percent() -> None:
-    assert should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.36), BUFFER)
-    assert not should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.35), BUFFER)
-    assert not should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.21), BUFFER)
+def test_alert_when_the_chance_is_above_forty_percent() -> None:
+    assert PROBABILITY_THRESHOLD == V3_THRESHOLD == 0.40
+    assert should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.41), BUFFER)
+    assert not should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.40), BUFFER)
+    assert not should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.36), BUFFER)
     assert not should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.0), BUFFER)
+
+
+def test_v1_keeps_its_own_thirty_five_percent() -> None:
+    assert threshold_for(V1_OPTIONS) == V1_THRESHOLD == 0.35
+    assert threshold_for(V3_OPTIONS) == threshold_for(DEFAULT_OPTIONS) == 0.40
+    v1 = threshold_for(V1_OPTIONS)
+    assert should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.36), BUFFER, v1)
+    assert not should_alert(simulation(date(2026, 10, 2), date(2026, 10, 9), 90000, 0.35), BUFFER,
+                            v1)  # fmt: skip
 
 
 def test_alert_when_the_median_lowest_balance_is_below_the_buffer() -> None:

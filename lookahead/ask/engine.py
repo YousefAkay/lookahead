@@ -280,7 +280,7 @@ def _whatif(step: WhatIf, ctx: Context, out: Outcome) -> WhatIfAnswer:
     items.sort(key=lambda i: (i.day, i.series_key))
     now = fc.simulation
     assert now is not None
-    after = run(replace(inputs, items=tuple(items)), future_cuts=cuts)
+    after = run(replace(inputs, items=tuple(items)), future_cuts=cuts, base=inputs)  # walk: moved
     return WhatIfAnswer(min(now.p50), min(after.p50), now.shortfall_probability,
                         after.shortfall_probability, now.p50[-1], after.p50[-1], first, last,
                         inputs.buffer_cents, inputs.futures, tuple(notes))  # fmt: skip

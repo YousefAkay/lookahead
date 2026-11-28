@@ -444,7 +444,7 @@ def test_the_effective_forecaster_defaults_are_recorded_and_a_changed_default_re
     assert meta["forecaster"]["keeps"] == {"own_account": True}
     # the default fix changes (here: switched off), and the same folder is run again
     monkeypatch.setattr(
-        backtest, "DEFAULT_OPTIONS", replace(backtest.DEFAULT_OPTIONS, recurring_fix=None)
+        backtest, "V1_OPTIONS", replace(backtest.V1_OPTIONS, recurring_fix=None)
     )
     with pytest.raises(ValueError, match=r"different settings.*recurring_fix") as error:
         run_persona(PID, tmp_path / "out", days, FUTURES, seed=42, work_dir=tmp_path / "work")

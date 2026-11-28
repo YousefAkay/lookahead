@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from lookahead.db import connect
-from lookahead.forecast.path import build_forecast
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 from lookahead.forecast.simulate import BLOCK, SpendingCut, pool_week_starts, run, week_draws
 from lookahead.ingest.scotiabank import parse_export
 from lookahead.ingest.store import store_exports
@@ -75,7 +75,9 @@ def test_no_cut_and_zero_cuts_change_nothing(conn: sqlite3.Connection) -> None:
 
 
 def test_a_cut_raises_each_future_by_its_running_total(conn: sqlite3.Connection) -> None:
-    f = build_forecast(conn, "synthetic-A", "weekday", date(2026, 8, 14), None, futures=FUTURES)
+    """With v1 selected (no walk futures); v3's walk futures: test_v3_default.py."""
+    f = build_forecast(conn, "synthetic-A", "weekday", date(2026, 8, 14), None, futures=FUTURES,
+                       options=V1_OPTIONS)  # fmt: skip
     assert f is not None and f.inputs is not None
     horizon = len(f.days)
     cuts = [[(n + k) % 3 * 100 - 50 for k in range(horizon)] for n in range(FUTURES)]
@@ -89,8 +91,10 @@ def test_a_cut_raises_each_future_by_its_running_total(conn: sqlite3.Connection)
 
 
 def test_the_spending_rows_add_up_to_the_everyday_spending(conn: sqlite3.Connection) -> None:
+    """With v1 selected; under v3 the difference is F's drawn fees only (test_v3_default.py)."""
     for as_of in (date(2026, 6, 30), date(2026, 9, 1), None):
-        f = build_forecast(conn, "synthetic-C", "weekday", as_of, None, futures=FUTURES)
+        f = build_forecast(conn, "synthetic-C", "weekday", as_of, None, futures=FUTURES,
+                           options=V1_OPTIONS)  # fmt: skip
         assert f is not None and f.inputs is not None
         daily: dict[date, int] = defaultdict(int)
         for _, day, cents in f.spending_rows.kept:

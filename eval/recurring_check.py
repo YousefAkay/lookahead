@@ -25,7 +25,7 @@ from eval.diagnose_real import MATCH_DAYS, day_index, match_recurring
 from eval.fix_variants import FIXES, fix_options
 from lookahead.db import connect_readonly
 from lookahead.flows import Txn, flow_types
-from lookahead.forecast.path import DEFAULT_OPTIONS, ForecastOptions, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, ForecastOptions, build_forecast
 from lookahead.recurring_store import Stored, series_as_of
 from lookahead.resolve import load_user_decisions
 from lookahead.ui import private_db_path
@@ -114,7 +114,7 @@ def attributes(
 
 def origin_rows(
     conn: Any, account: str, origin: date, today: Mapping[str, Stored],
-    options: ForecastOptions = DEFAULT_OPTIONS,
+    options: ForecastOptions = V1_OPTIONS,
 ) -> dict[str, Any]:  # fmt: skip
     """Placed and extra payments of one origin, each with its group attributes."""
     end = origin + timedelta(days=HORIZON)
@@ -343,7 +343,7 @@ def family_lines(rows: list[dict[str, Any]], title: str) -> list[str]:
 
 def collect(conn: Any, account: str, days: Sequence[date],
             progress: Callable[[int], None] | None = None,
-            options: ForecastOptions = DEFAULT_OPTIONS) -> list[dict[str, Any]]:  # fmt: skip
+            options: ForecastOptions = V1_OPTIONS) -> list[dict[str, Any]]:  # fmt: skip
     today_series, _ = series_as_of(conn, account, None, None)
     today = {s.key: s for s in today_series}
     rows = []

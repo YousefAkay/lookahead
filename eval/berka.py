@@ -34,7 +34,7 @@ import pandas as pd
 from eval.berka_gate import closing_balances, load
 from eval.berka_split import assert_development_only, development_accounts
 from lookahead.db import connect
-from lookahead.forecast.path import DEFAULT_OPTIONS, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 from lookahead.forecast.spending import WEEKDAY_WEEKS
 from lookahead.ingest.scotiabank import ParsedRow
 from lookahead.ingest.store import store_exports
@@ -156,7 +156,7 @@ def origin_counts(conn: sqlite3.Connection, account: int, origin: date) -> dict[
     """One origin: did the forecast run, and what is it made of (cents, counts only)."""
     try:
         f = build_forecast(conn, str(account), "weekday", origin, None, HORIZON, FUTURES,
-                           options=DEFAULT_OPTIONS)  # fmt: skip
+                           options=V1_OPTIONS)  # fmt: skip
     except Exception as error:  # noqa: BLE001 - a crash is a count, not a stop
         return {"ok": False, "error": type(error).__name__}
     if f is None:
@@ -203,7 +203,7 @@ def zero_everyday_reason(conn: sqlite3.Connection, account: int, origin: date) -
     """Why the everyday spending estimate at `origin` is zero: what the money-out rows of the last
     8 weeks (the window of the weekday baseline) turned into. Counts only."""
     f = build_forecast(conn, str(account), "weekday", origin, None, HORIZON, FUTURES,
-                       options=DEFAULT_OPTIONS)  # fmt: skip
+                       options=V1_OPTIONS)  # fmt: skip
     if f is None:
         return {"reason": "no forecast"}
     first = origin - timedelta(days=WEEKDAY_WEEKS * 7 - 1)
@@ -532,7 +532,7 @@ def write_report(
 
 def forecast_fingerprint(conn: sqlite3.Connection, account: int, origin: date) -> Any:
     f = build_forecast(conn, str(account), "weekday", origin, None, HORIZON, FUTURES,
-                       keep_paths=True, options=DEFAULT_OPTIONS)  # fmt: skip
+                       keep_paths=True, options=V1_OPTIONS)  # fmt: skip
     if f is None or f.simulation is None:
         return None
     s = f.simulation

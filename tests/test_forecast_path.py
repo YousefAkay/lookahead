@@ -9,7 +9,7 @@ import pytest
 
 from lookahead.calendar_rules import monthly_date, shift_to_business_day
 from lookahead.db import connect
-from lookahead.forecast.path import BASELINES, Forecast, build_forecast, project_balance
+from lookahead.forecast.path import BASELINES, V1_OPTIONS, Forecast, build_forecast, project_balance
 from lookahead.forecast.schedule import ScheduledItem
 from lookahead.forecast.start import ForecastStart
 from lookahead.recurring_store import add_series, confirm, refresh, set_rent_rule
@@ -247,7 +247,7 @@ def test_big_one_time_rows_are_listed_and_not_in_the_forecast(conn: sqlite3.Conn
 def test_fees_are_forecast_at_their_recent_daily_average(conn: sqlite3.Connection) -> None:
     insert(conn, date(2026, 9, 5), -500, "service charge", "Monthly ", 1)
     insert(conn, date(2026, 9, 20), -300, "overdraft interest", "Interest ", 1)
-    forecast = build_forecast(conn, ACCOUNT, "recent")
+    forecast = build_forecast(conn, ACCOUNT, "recent", options=V1_OPTIONS)
     assert forecast is not None
     assert forecast.fees_per_day == pytest.approx(800 / 28)
     assert sum(d.fees_cents for d in forecast.days) == pytest.approx(800 / 28 * 30, abs=1)
@@ -294,7 +294,7 @@ def test_simulated_futures_use_irregular_deposits_from_history_but_not_big_ones(
 
 
 def test_with_no_deposits_in_history_the_two_medians_are_the_same(conn: sqlite3.Connection) -> None:
-    forecast = build_forecast(conn, ACCOUNT, "weekday")
+    forecast = build_forecast(conn, ACCOUNT, "weekday", options=V1_OPTIONS)
     assert forecast is not None and forecast.simulation is not None
     assert forecast.simulation.p50 == forecast.simulation.median_without
 
@@ -312,7 +312,7 @@ def test_a_large_deposit_with_no_matching_outflow_is_listed_and_not_forecast(
     conn: sqlite3.Connection,
 ) -> None:
     insert(conn, date(2026, 9, 5), 1500000, "credit memo", "Family ", 1)
-    forecast = build_forecast(conn, ACCOUNT, "weekday")
+    forecast = build_forecast(conn, ACCOUNT, "weekday", options=V1_OPTIONS)
     assert forecast is not None and forecast.simulation is not None
     assert [(e.group, e.cents) for e in forecast.big_events] == [("Large deposit", 1500000)]
     assert [e.cents for e in forecast.large_deposits] == [1500000]

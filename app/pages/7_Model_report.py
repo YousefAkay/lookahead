@@ -39,6 +39,7 @@ from eval.report_data import (  # noqa: E402
     real_summary,
     reliability_values,
 )
+from lookahead.alerts import PROBABILITY_THRESHOLD  # noqa: E402
 from lookahead.ui import DISCLAIMER  # noqa: E402
 
 apply("Model report")
@@ -107,8 +108,8 @@ with st.container(border=True, key="card-categorizer"):
         st.caption("No categorizer results file.")
 
 # --- Forecast ---
-REFRESH = ("Real: run locally on the current forecaster; the saved results may be from an older "
-           "version.")  # fmt: skip
+REFRESH = ("Real: run locally; these scripts score forecaster v1, and the saved results may be "
+           "from an older version.")  # fmt: skip
 real_note = (
     f"Could not read the real results: {real_problem}" if real_problem
     else "Real: no results on this computer. Run <code>python -m eval.backtest_real</code> locally."
@@ -131,6 +132,9 @@ with st.container(border=True, key="card-forecast"):
     st.markdown(
         '<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">'
         f"<h2>Forecast, 30 days ahead</h2>{tag_html('development results', 'neutral')}</div>"
+        '<p class="la-note">These are forecaster v1\'s results. The app now uses v3 (fees on '
+        "their real dates, plus 40% of the futures from the account's own past balance changes), "
+        "adopted on 2026-11-28 on a fresh test set; its results are in the README.</p>"
         '<p class="la-note">Origins not already below the buffer. Middle future = the median of '
         "500 simulated futures; the band is its 10th to 90th percentile, so it should cover the "
         "real balance 80% of the time.</p>",
@@ -152,10 +156,11 @@ with st.container(border=True, key="card-forecast"):
 with st.container(border=True, key="card-alerts"):
     st.markdown(
         '<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">'
-        f"<h2>Shortfall alerts</h2>{tag_html('rule chosen 2026-11-19', 'neutral')}</div>"
-        '<p class="la-note">The rule the app uses today: alert when more than 35% of futures dip '
-        "below the buffer, or the middle future's lowest balance does. A dip counts as caught if "
-        "an alert opened in the 30 days before it.</p>",
+        f"<h2>Shortfall alerts</h2>{tag_html('rule chosen 2026-11-28', 'neutral')}</div>"
+        f'<p class="la-note">The rule the app uses today: alert when more than '
+        f"{PROBABILITY_THRESHOLD:.0%} of futures dip below the buffer, or the middle future's "
+        "lowest balance does (v3's threshold; v1's was 35%, and the results below are v1's at "
+        "35%). A dip counts as caught if an alert opened in the 30 days before it.</p>",
         unsafe_allow_html=True,
     )
     if synthetic is not None:
@@ -239,7 +244,7 @@ with st.container(border=True, key="card-threshold"):
                "No threshold meets the aim. ")
             + "Caught goes up with the threshold because at low thresholds one alert stays on "
             "across several dips, and a dip only counts if an alert opened before it. The app "
-            "rests this curve on the shelved calibration; its threshold (35%) was chosen on "
+            "rests this curve on the shelved calibration; v1's threshold (35%) was chosen on "
             "raw chances on 2026-11-19. Real: run "
             "<code>python -m eval.calibrate apply</code> "
             "locally.</p>",
@@ -283,7 +288,7 @@ with st.container(border=True, key="card-limits"):
         "other.</li>"
         "<li>The 80% band covers the real balance about half the time. Widening it fixes that on "
         "average but makes it several times wider, and very wide for calm accounts.</li>"
-        "<li>The alert threshold (35%) was chosen on development personas. The study uses 52 "
+        "<li>v1's alert threshold (35%) was chosen on development personas. The study uses 52 "
         "shortfall episodes from 8 "
         "personas; that is a small n.</li>"
         "<li>Origins within a persona overlap (30 days ahead, every 7 days), so the number of "

@@ -57,7 +57,7 @@ from eval.backtest import (
 )
 from lookahead.db import connect_readonly
 from lookahead.forecast.path import (
-    DEFAULT_OPTIONS,
+    V1_OPTIONS,
     ForecastOptions,
     build_forecast,
     forecaster_settings,
@@ -99,7 +99,7 @@ def real_arm_options(arm: int) -> ForecastOptions:
     renewal draw of the keeps-coming deposits (DECISIONS.md, 2026-10-12; the same number as in
     `eval.arms`); its records also say whether each forecast used the draw."""
     if arm == 0:
-        return DEFAULT_OPTIONS
+        return V1_OPTIONS
     if arm == 6:
         return ForecastOptions(renewal=True)
     if arm == 3:
@@ -236,7 +236,7 @@ def run_real(
 def _run_with_paths(
     conn: sqlite3.Connection, account: str, name: str, days: list[date], futures: int,
     out_dir: Path, keeps: KeepsComing | None = DEFAULT_KEEPS,
-    options: ForecastOptions = DEFAULT_OPTIONS,
+    options: ForecastOptions = V1_OPTIONS,
 ) -> int:  # fmt: skip
     """All origins of one account, then its records and paths written together. Skipped if both
     are there already."""

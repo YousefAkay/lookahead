@@ -26,7 +26,7 @@ from eval.fix_variants import FIXES, fix_options
 from eval.small_n import MIN_GROUP, MIN_STATISTIC, TOO_FEW
 from lookahead.db import connect_readonly
 from lookahead.flows import Flow, Txn, flow_types
-from lookahead.forecast.path import DEFAULT_OPTIONS, ForecastOptions, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, ForecastOptions, build_forecast
 from lookahead.forecast.simulate import BLOCK, _renewal_arrivals, pool_week_starts
 from lookahead.forecast.spending import (
     DEFAULT_KEEPS,
@@ -165,7 +165,7 @@ def recurring_split(
 
 def origin_record(
     conn: Any, account: str, origin: date, futures: int,
-    keeps: KeepsComing | None = DEFAULT_KEEPS, options: ForecastOptions = DEFAULT_OPTIONS,
+    keeps: KeepsComing | None = DEFAULT_KEEPS, options: ForecastOptions = V1_OPTIONS,
 ) -> dict[str, Any]:  # fmt: skip
     """The parts for one origin: expected and happened (cumulated by day), the two errors split.
     With `keeps` the forecast draws big money that keeps coming as random arrivals, and the rows

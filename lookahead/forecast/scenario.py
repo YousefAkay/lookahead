@@ -180,4 +180,5 @@ def run_scenario(forecast: Forecast, scenario: Scenario) -> ScenarioResult:
         lump_rate=0.0 if scenario.no_other_money else inputs.lump_rate,
     )  # fmt: skip
     cut = scenario.spending.cut() if scenario.spending is not None else None
-    return ScenarioResult(run(inputs), run(modified_inputs, cut), scenario.describe())
+    changed = run(modified_inputs, cut, base=inputs)  # walk futures move by the average change
+    return ScenarioResult(run(inputs), changed, scenario.describe())

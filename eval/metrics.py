@@ -31,7 +31,7 @@ from eval.backtest import (
     read_records,
     split_by_shortfall,
 )
-from lookahead.alerts import PROBABILITY_THRESHOLD, Snapshot, episodes, record_snapshot
+from lookahead.alerts import V1_THRESHOLD, Snapshot, episodes, record_snapshot
 from lookahead.db import SCHEMA
 from lookahead.generator.archetypes import ALL_HELD_OUT, is_long
 
@@ -40,7 +40,7 @@ BIN_EDGES = 5  # reliability bins: 0-20, 20-40, 40-60, 60-80, 80-100 percent
 BUCKETS = ("under 8 weeks", "8-12 weeks", "12-26 weeks", "26+ weeks")
 GROUPS = ("all", "ordinary", "already in shortfall")
 PROVISIONAL_THRESHOLD = 0.20  # the old provisional rule, kept for the earlier studies
-ALERT_THRESHOLD = PROBABILITY_THRESHOLD  # the app's threshold: the default everywhere here
+ALERT_THRESHOLD = V1_THRESHOLD  # v1's threshold: these studies score v1 (v3 is in eval/v3_dev.py)
 MERGE_GAP_DAYS = 3  # dips with this many days (or fewer) back above the buffer are one episode
 
 Record = dict[str, Any]

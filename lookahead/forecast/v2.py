@@ -218,16 +218,29 @@ def walk_windows(
 
 
 def mix_walk(
-    paths: list[list[int]], windows: Sequence[Sequence[int]], share: float, seed: int
+    paths: list[list[int]], windows: Sequence[Sequence[int]], share: float, seed: int,
+    shift: Sequence[int] | None = None,
 ) -> list[list[int]]:  # fmt: skip
     """The first round(share x futures) futures replaced from day 1 by walk paths, each drawn
     from its own stream (the seed and the future's number). No windows or a share of 0: no
-    change."""
+    change. `shift` (cents a day, a what-if's average change; None: none) is added to every walk
+    path; the draws do not depend on it."""
     count = round(share * len(paths))
     if not windows or count <= 0:
         return paths
     out = list(paths)
     for f in range(count):
         stream = random.Random(f"{seed}|{f}|walk")
-        out[f] = list(windows[stream.randrange(len(windows))][: len(paths[f])])
+        walk = list(windows[stream.randrange(len(windows))][: len(paths[f])])
+        out[f] = walk if shift is None else [w + s for w, s in zip(walk, shift, strict=True)]
     return out
+
+
+def walk_shift(changed: Sequence[Sequence[int]], as_now: Sequence[Sequence[int]]) -> list[int]:
+    """The average change a what-if makes on each forecast day, across all the drawn futures
+    (each future with the what-if minus the same future without it), in whole cents. Walk
+    futures cannot be changed part by part, so under a what-if each one moves by this."""
+    count = len(changed)
+    days = len(changed[0]) if count else 0
+    return [round(sum(c[k] - a[k] for c, a in zip(changed, as_now, strict=True)) / count)
+            for k in range(days)]  # fmt: skip

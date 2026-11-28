@@ -15,7 +15,7 @@ from eval import v2_dev
 from eval.baselines import crps_samples
 from lookahead.db import connect
 from lookahead.flows import Flow, Txn
-from lookahead.forecast.path import DEFAULT_OPTIONS, build_forecast
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 from lookahead.forecast.simulate import week_draws
 from lookahead.forecast.v2 import fee_plan, mix_walk, stretch, walk_windows
 
@@ -57,7 +57,7 @@ def account(tmp_path: Path, fees: list[tuple[date, int, str, str]]) -> sqlite3.C
 
 def forecast(conn: sqlite3.Connection, **changes: object):  # type: ignore[no-untyped-def]
     f = build_forecast(conn, ACCOUNT, "weekday", None, None, 30, 200, keep_paths=True,
-                       options=replace(DEFAULT_OPTIONS, **changes))  # fmt: skip
+                       options=replace(V1_OPTIONS, **changes))  # fmt: skip
     assert f is not None and f.simulation is not None
     return f
 
@@ -162,10 +162,10 @@ def test_f_reads_nothing_after_the_forecast_date(tmp_path: Path) -> None:
     conn = account(tmp_path, MONTHLY)
     as_of = date(2026, 8, 31)
     before = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100,
-                            options=replace(DEFAULT_OPTIONS, fee_dates=True))  # fmt: skip
+                            options=replace(V1_OPTIONS, fee_dates=True))  # fmt: skip
     insert(conn, date(2026, 9, 25), -9999, "service charge", "Late fee ", 1)
     after = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100,
-                           options=replace(DEFAULT_OPTIONS, fee_dates=True))  # fmt: skip
+                           options=replace(V1_OPTIONS, fee_dates=True))  # fmt: skip
     assert before is not None and after is not None
     assert before.simulation == after.simulation and before.days == after.days
 
@@ -264,7 +264,7 @@ def test_d_reads_nothing_after_the_forecast_date(tmp_path: Path) -> None:
     nothing."""
     conn = account(tmp_path, [])
     as_of = date(2026, 9, 1)
-    opts = replace(DEFAULT_OPTIONS, walk_share=0.5)
+    opts = replace(V1_OPTIONS, walk_share=0.5)
     before = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, options=opts)
     assert before is not None and before.inputs is not None and before.inputs.walk_paths
     insert(conn, date(2026, 9, 25), -500000, "pos purchase", "Apos Big #1 Montr", -1)

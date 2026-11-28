@@ -31,7 +31,7 @@ from typing import Any
 
 from lookahead.db import connect
 from lookahead.forecast.path import (
-    DEFAULT_OPTIONS,
+    V1_OPTIONS,
     Forecast,
     ForecastOptions,
     build_forecast,
@@ -179,7 +179,7 @@ def code_version() -> str:
 def run_origin(
     conn: sqlite3.Connection, persona_id: str, dataset: str, origin: date, futures: int,
     archetype: str | None = None, held_out: bool | None = None,
-    options: ForecastOptions = DEFAULT_OPTIONS,
+    options: ForecastOptions = V1_OPTIONS,
     keeps: KeepsComing | None = DEFAULT_KEEPS,
 ) -> dict[str, Any]:  # fmt: skip
     """The forecast made as of `origin` and what really happened afterwards, as one record.
@@ -196,7 +196,7 @@ def run_origin(
 def run_origin_with_paths(
     conn: sqlite3.Connection, persona_id: str, dataset: str, origin: date, futures: int,
     archetype: str | None = None, held_out: bool | None = None, keep_paths: bool = True,
-    options: ForecastOptions = DEFAULT_OPTIONS,
+    options: ForecastOptions = V1_OPTIONS,
     keeps: KeepsComing | None = DEFAULT_KEEPS,
 ) -> tuple[dict[str, Any], tuple[tuple[int, ...], ...]]:  # fmt: skip
     """`run_origin`, and every future's daily balance (for the calibration step)."""
@@ -208,7 +208,7 @@ def run_origin_with_paths(
 def run_origin_full(
     conn: sqlite3.Connection, persona_id: str, dataset: str, origin: date, futures: int,
     archetype: str | None = None, held_out: bool | None = None, keep_paths: bool = True,
-    options: ForecastOptions = DEFAULT_OPTIONS,
+    options: ForecastOptions = V1_OPTIONS,
     keeps: KeepsComing | None = DEFAULT_KEEPS,
 ) -> tuple[dict[str, Any], tuple[tuple[int, ...], ...], Forecast]:  # fmt: skip
     """`run_origin_with_paths`, and the forecast itself (its items, series and set-aside rows)."""
@@ -342,7 +342,7 @@ def run_persona(
                     {"futures": futures, "seed": seed, "method": METHOD,
                      **version_settings(persona_id),
                      **({"keeps_coming": keeps_name(keeps)} if keeps else {}),
-                     "forecaster": forecaster_settings(DEFAULT_OPTIONS, keeps)})  # fmt: skip
+                     "forecaster": forecaster_settings(V1_OPTIONS, keeps)})  # fmt: skip
     todo = [d for d in days if d.isoformat() not in _saved_origins(result_path)]
     if not todo:
         return 0
@@ -359,7 +359,7 @@ def run_persona(
         with result_path.open("a", encoding="utf-8") as out:
             for origin in todo:
                 record = run_origin(conn, persona_id, "synthetic", origin, futures,
-                                    persona.archetype, persona.held_out, DEFAULT_OPTIONS,
+                                    persona.archetype, persona.held_out, V1_OPTIONS,
                                     keeps)  # fmt: skip
                 out.write(json.dumps(record) + "\n")
                 out.flush()

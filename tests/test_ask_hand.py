@@ -68,7 +68,15 @@ def build(path: Path) -> sqlite3.Connection:
 
 
 @pytest.fixture
-def conn(tmp_path: Path) -> sqlite3.Connection:
+def conn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> sqlite3.Connection:
+    """Hand-worked on v1, whose futures on this made-up account are exact (v3's walk futures add
+    the account's own past swings, which no hand can work out); Ask uses the app's default."""
+    from lookahead.ask import engine
+    from lookahead.forecast.path import V1_OPTIONS
+
+    real = engine.build_forecast
+    monkeypatch.setattr(engine, "build_forecast",
+                        lambda *a, **k: real(*a, **{"options": V1_OPTIONS, **k}))  # fmt: skip
     return build(tmp_path / "hand.db")
 
 

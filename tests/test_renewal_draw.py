@@ -12,7 +12,8 @@ import pytest
 
 from eval.diagnose_real import PARTS, origin_record
 from lookahead.db import connect, connect_readonly
-from lookahead.forecast.path import ForecastOptions, build_forecast
+from lookahead.forecast import path as _path
+from lookahead.forecast.path import V1_OPTIONS, ForecastOptions
 from lookahead.forecast.scenario import Scenario, run_scenario
 from lookahead.forecast.simulate import Simulation, _renewal_arrivals, run
 from lookahead.forecast.spending import renewal_gaps
@@ -24,6 +25,13 @@ from lookahead.settings import set_safety_buffer_cents
 
 ACCOUNT = "test"
 ON = ForecastOptions(renewal=True)
+
+
+def build_forecast(*args, **kwargs):  # type: ignore[no-untyped-def]
+    """v1 unless the test passes options (the renewal draw is a v1-era option)."""
+    return _path.build_forecast(*args, **{"options": V1_OPTIONS, **kwargs})
+
+
 FIRST = date(2025, 1, 5)
 GAPS = (30, 21, 35, 28, 24, 33, 27, 31, 29, 22, 36)  # the days between 12 family deposits
 
@@ -279,7 +287,7 @@ def test_switched_off_three_synthetic_personas_are_byte_for_byte_as_before(
         if who != pid:
             continue
         for options in (None, ForecastOptions(renewal=False)):
-            kwargs = {} if options is None else {"options": options}
+            kwargs = {"options": V1_OPTIONS} if options is None else {"options": options}
             f = build_forecast(c, pid, as_of=origin, futures=100, keep_paths=True, **kwargs)
             assert f is not None and f.simulation is not None
             parts = (

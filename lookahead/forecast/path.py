@@ -75,7 +75,8 @@ BASELINES = {
 
 @dataclass(frozen=True)
 class ForecastOptions:
-    """The optional parts of the forecaster; the app uses the defaults. `lump_arrivals` and
+    """The optional parts of the forecaster. The field defaults are v1; the app uses
+    DEFAULT_OPTIONS (v3, below). `lump_arrivals` and
     `outflow_placements` are off by default; `recurring_fix` is on by default (None is off).
 
     `lump_arrivals`: deposits set aside as large deposits (lumps) come back in the futures as
@@ -111,7 +112,14 @@ class ForecastOptions:
     walk_any_history: bool = False
 
 
-DEFAULT_OPTIONS = ForecastOptions()
+# The forecasters by name. The field defaults above are v1, so any options built from them keep
+# their old meaning. v3 (adopted 2026-11-28 on the fresh set, DECISIONS.md) is F (fees on their
+# real dates) plus d (40 percent walk futures, whenever the baseline walk exists): the frozen
+# settings in lookahead/forecast/v3_frozen.json. The app uses DEFAULT_OPTIONS; v1 stays
+# reachable by passing V1_OPTIONS.
+V1_OPTIONS = ForecastOptions()
+V3_OPTIONS = ForecastOptions(fee_dates=True, walk_share=0.4, walk_any_history=True)
+DEFAULT_OPTIONS = V3_OPTIONS
 
 
 def settings_differences(

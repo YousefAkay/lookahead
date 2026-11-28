@@ -28,7 +28,8 @@ KEEPS_OFF = {"keeps": None}  # these tests pin the option on the forecaster with
 
 
 def build_forecast(*args, **kwargs):  # type: ignore[no-untyped-def]
-    return _path.build_forecast(*args, **{**KEEPS_OFF, **kwargs})
+    """v1 unless the test passes options (the option is a v1-era one, built on V1_OPTIONS)."""
+    return _path.build_forecast(*args, **{**KEEPS_OFF, "options": _path.V1_OPTIONS, **kwargs})
 
 
 ACCOUNT = "test"

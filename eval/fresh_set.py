@@ -1,5 +1,10 @@
 """The fresh held-out set for forecaster v2, locked before any v2 code exists (DECISIONS.md,
-2026-11-27). It is never used to tune anything and is opened once, by the v2 test run.
+2026-11-27). It is never used to tune anything and is opened once.
+
+SPENT (2026-11-28): v2 was not adopted on development data and never opened it; the forecaster v3
+fresh run (eval/v3_fresh.py, docs/results/v3_fresh_ledger.jsonl) opened it once and v3 was
+adopted. No later experiment may score on it. Its lists stay committed so that every
+development-only check keeps refusing these accounts and personas.
 
     python -m eval.fresh_set berka --data ../lookahead-runs/data/berka
     python -m eval.fresh_set personas
@@ -38,6 +43,7 @@ LIST_FILE = Path(__file__).resolve().parents[1] / "docs" / "fresh_set.json"  # t
 SALT = "berka-fresh-2026-11-27"
 PER_SET = 200
 TXN_SEED = 1127  # the transaction draws of the fresh personas (the development sets use 42)
+SPENT = "2026-11-28, by the forecaster v3 fresh run"  # opened once; never scored on again
 USED = ("primary_development", "primary_held_out", "sensitivity_development",
         "sensitivity_held_out")  # fmt: skip
 
