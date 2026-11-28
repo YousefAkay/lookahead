@@ -1,10 +1,13 @@
 """Shortfall alerts (3c): the rule, episodes, evidence and suppression.
 
-The rule: alert when the chance of dipping below the safety buffer is above 35 percent (chosen on
-2026-11-19 on the 20 development personas, leave one persona out: 47 of 52 shortfalls caught
-ahead, precision 73 percent, 0.047 false alerts per 30 days; DECISIONS). The clause "or the
-median lowest balance is below the buffer" is kept; at 35 percent it never adds an alert, since
-a median lowest below the buffer means more than half the futures dip.
+The rule: alert when the chance of dipping below the safety buffer is above the threshold: 40
+percent for forecaster v3, the app's default (re-picked 2026-11-28 by the 43cc156 procedure on the
+20 development personas of the 12-month set; DECISIONS), 35 percent for v1 (2026-11-19: 47 of 52
+shortfalls caught ahead, precision 73 percent, 0.047 false alerts per 30 days). The app's alerts
+(snapshot_of, record_run, the Time Machine) use the default's threshold; `threshold_for` gives the
+one that goes with other options. The clause "or the median lowest balance is below the buffer"
+is kept; at these thresholds it never adds an alert, since a median lowest below the buffer means
+more than half the futures dip.
 
 An episode is a run of alerts about the same predicted low: while a new look at the forecast
 still has its low within SAME_LOW_DAYS of the open episode's low, it belongs to that episode. A

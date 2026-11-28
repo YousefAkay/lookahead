@@ -172,7 +172,7 @@ covers 82.2% of actual balances over the 30 days, up from 60.3%
 |---|---|---|---|
 | Scored origins (personas or accounts) | 348 (10) | 336 (10) | 6,963 (197) |
 | CRPS skill vs "balance stays", mean of 30 days | +13.9% → +15.9% | +15.8% → +19.1% | +28.4% → +32.1% |
-| CRPS skill vs v1, mean of 30 days | +2.3% | +3.9% | +5.1% |
+| CRPS skill vs v1, mean of 30 days (points) | +2.3 | +3.9 | +5.1 |
 | CRPS skill vs random walk, mean of 30 days | +4.2% → +6.3% | +1.1% → +4.9% | +3.9% → +8.8% |
 | 80% band coverage, all 30 days | 57.5% → 75.9% | 60.4% → 78.0% | 60.3% → 82.2% |
 | 80% band coverage, day 30 | 53.7% → 64.1% | 57.4% → 67.9% | 78.7% → 81.2% |
@@ -183,8 +183,8 @@ Pooled over the three sets, an alert was on before 339 of 400 dips with v3 (v1: 
 precision rose from 38.5% (263 of 684) to 43.5% (270 of 620). v3 alerts at 40% (v1 at 35%),
 re-picked on development data by the same procedure. What did not get better: on the synthetic
 sets the band still covers well under 80% on day 30 (64.1% and 67.9%), and on the 12-month set
-alerts open a little later and are a little less precise. The rule was relative to v1 (closer to
-80%, no loss on day 30, at least +1 point of skill, no real loss in alerts) because v2 had shown an
+alerts open a little later and are a little less precise. The rule was relative to v1 (average coverage at least 5 points closer
+to 80%, no loss on day 30, at least +1 point of skill on every set, alerts at most 3 points worse) because v2 had shown an
 absolute 80% target was out of reach on development data. The fresh set is now spent. My
 prediction before scoring was that this variant would win and pass all four conditions, with the
 smallest margin about +2 to +3 points of skill on the 12-month set; it came in at +2.3. Details
@@ -377,14 +377,14 @@ that an account never ends up on a network by accident.
   old and Czech.
 - The forecast does not expect a first or one-off large payment (tuition, say). For students paid
   in lumps the error is still large.
-- The 80% band is still too narrow on day 30 for the synthetic personas (64-68% with v3 on the
-  fresh set), and the dip chance is overconfident at the low end.
+- The 80% band is still too narrow on day 30 for the synthetic personas (64.1% and 67.9% with v3 on
+  the fresh set: 348 and 336 origins, 10 personas each), and the dip chance is overconfident at the low end.
 - One chequing account at a time. Credit cards and other accounts are not modelled.
 - The categorizer numbers rest on small test sets labelled by one person.
 - The held-out test ran once. Its synthetic pools are small (10 personas each), so their numbers
   move a lot with a few dips.
 - On Berka the shortfall alert is noisy: precision 41.6% (240 of 577) with v3 on the fresh set,
-  36.1% with v1, well below the bar the threshold was picked for on synthetic data.
+  36.1% (231 of 640) with v1, well below the bar the threshold was picked for on synthetic data.
 - The forecast is too optimistic about the lowest balance, more so on held-out synthetic personas.
 
 Estimates for personal budgeting. Not financial advice.

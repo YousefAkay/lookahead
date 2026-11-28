@@ -5,6 +5,7 @@ walk futures move by the change, so no part of the futures ignores it. Synthetic
 and C only."""
 
 import json
+import random
 import sqlite3
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -221,3 +222,25 @@ def test_the_budgets_rows_are_v1s_and_the_extra_everyday_spending_is_fees_only(
             for d in {*f_only.inputs.spending_daily, *v1_sim.inputs.spending_daily}
         }
         assert all(cents >= 0 for cents in extra.values())  # fees only add spending
+
+
+def test_a_planned_deposit_with_no_other_money_is_counted_once_in_the_walk_futures(
+    conn: sqlite3.Connection,
+) -> None:
+    """Planned items come from the forecast as things are now; the what-if adds only its average
+    change, which holds the planned deposit on both sides, so nothing is counted twice."""
+    day = AS_OF + timedelta(days=6)
+    add_planned(conn, "synthetic-C", day, 2_000_000, "Family, for the term", date(2026, 8, 1))
+    f = _forecast(conn, "synthetic-C")
+    assert f.inputs is not None
+    off = replace(f.inputs, deposits_daily={}, arrivals_in_rate=0.0, lump_rate=0.0)
+    after = _paths(run(off, keep_paths=True, base=f.inputs))
+    drawn_before = _paths(run(replace(f.inputs, walk_share=0.0), keep_paths=True))
+    drawn_after = _paths(run(replace(off, walk_share=0.0), keep_paths=True))
+    average = np.asarray(walk_shift(drawn_after.tolist(), drawn_before.tolist()))
+    k = (day - f.start.first_day).days
+    planned = np.asarray([0] * k + [2_000_000] * (len(f.days) - k))
+    for n in range(WALKS):  # each walk future: its window + the deposit - the average deposit
+        stream = random.Random(f"0|{n}|walk")  # mix_walk's own draw, seed 0
+        window = np.asarray(f.inputs.walk_paths[stream.randrange(len(f.inputs.walk_paths))])
+        assert np.array_equal(after[n], window[: len(f.days)] + planned + average)

@@ -683,10 +683,10 @@ with st.container(key="evidence"):
                     f"- **Futures from your own balance:** {walks} of the {sim.futures} futures "
                     "instead replay how your balance actually moved over a past stretch of the "
                     f"same length, from the last year ({len(inputs.walk_paths)} stretches here), "
-                    "starting from today's balance. They widen the range to what your account "
-                    "has really done. Planned items and what-ifs move them too; for 'no other "
-                    "money' they lose the average deposit per day, an approximation, because "
-                    "real deposits come in lumps."
+                    "starting from the balance on the last day of your data. They widen the "
+                    "range to what your account has really done. Planned items and what-ifs "
+                    "move them too; for 'no other money' they lose the average deposit per "
+                    "day, an approximation, because real deposits come in lumps."
                 )
             if inputs is not None and inputs.fee_path is not None:
                 st.markdown(
