@@ -42,6 +42,9 @@ SHARES = (0.1, 0.2, 0.3, 0.4, 0.5)
 COUNTED = 7  # v2's five and v3's two (pre-registration, section 2)
 TIE = 0.001  # 0.1 percentage point of pooled skill
 OLD_THRESHOLD = 0.35
+# v1's average coverage at 2026-11-19 (docs/results/v2_dev_ledger.jsonl, v1 reference), checked
+# with v2_dev.V1_EXPECTED's origins and day-30 coverage before anything is scored.
+V1_AVERAGE = {"12": 0.589, "long": 0.631, "berka": 0.570}
 
 
 def futures_of(o: dict, variant: str, w: float) -> np.ndarray:
@@ -108,6 +111,8 @@ def winner_of(ok: list[str], pooled: dict[str, float]) -> str | None:
 
 
 def _ledger_write(entry: dict) -> None:
+    """Every v3 ledger line carries the pre-registration and the counted variants."""
+    entry = {**entry, "prereg": PREREG, "counted_variants": COUNTED}
     LEDGER.parent.mkdir(parents=True, exist_ok=True)
     with LEDGER.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
@@ -140,7 +145,9 @@ def score() -> int:
     v1_numbers = {s: v2_dev.numbers(v1[s], v1[s]) for s in v2_dev.SETS}
     for s, (n, cov30) in v2_dev.V1_EXPECTED.items():
         m = v1_numbers[s]
-        if m["n_origins"] != n or round(m["coverage30"], 3) != cov30:
+        cov_all = V1_AVERAGE.get(s)
+        if (m["n_origins"] != n or round(m["coverage30"], 3) != cov30
+                or (cov_all is not None and round(m["coverage_all"], 3) != cov_all)):  # fmt: skip
             why = f"v1 does not reproduce on {s}"
             _ledger_write({"stage": "development, score refused", "code": code,
                            "prereg": PREREG, "reason": why})  # fmt: skip
@@ -223,6 +230,8 @@ def freeze() -> int:
     codes: set[str] = set()
     all_sets = {s: v2_dev.load_set(s, codes) for s in v2_dev.SETS}
     if len(codes) != 1:
+        _ledger_write({"stage": "development, freeze refused", "code": code,
+                       "reason": f"futures from {len(codes)} commits"})  # fmt: skip
         print(f"the saved futures come from {len(codes)} different commits: nothing frozen")
         return 1
     w = choose_w(all_sets, winner)
@@ -238,9 +247,31 @@ def freeze() -> int:
 def threshold() -> int:
     """The winner's alert threshold, re-picked by the 43cc156 procedure on the 12-month
     development set; no qualifying threshold (or a stop): 0.35, as v1 (pre-registration 4d)."""
+    if not FROZEN.exists():
+        print(f"{FROZEN} does not exist: freeze the winner first")
+        return 1
+    if any(e.get("stage") == "development, threshold re-picked" for e in _entries()):
+        print("the threshold is already re-picked in the ledger: nothing done")
+        return 1
     frozen = json.loads(FROZEN.read_text(encoding="utf-8"))
+    ledger_frozen = [e for e in _entries() if e.get("stage") == "development, frozen"]
+    if (
+        frozen.get("prereg") != PREREG
+        or not ledger_frozen
+        or any(ledger_frozen[-1].get(k) != frozen.get(k) for k in ("variant", "walk_share"))
+    ):
+        print(f"{FROZEN} is not the frozen winner of this pre-registration's ledger: nothing done")
+        return 1
     variant, w = frozen["variant"], frozen["walk_share"]
-    rows = v2_dev.load_set("12")
+    code = v2_dev._code()
+    codes: set[str] = set()
+    sets = {which: v2_dev.load_set(which, codes) for which in v2_dev.SETS}
+    if len(codes) != 1:
+        _ledger_write({"stage": "development, threshold refused", "code": code,
+                       "reason": f"futures from {len(codes)} commits"})  # fmt: skip
+        print(f"the saved futures come from {len(codes)} different commits: nothing done")
+        return 1
+    rows = sets["12"]
     recs = records(rows, variant, w)
     for r in recs:
         r["dataset"] = "synthetic"
@@ -257,15 +288,14 @@ def threshold() -> int:
            "fold_thresholds": sorted({v for v in folds.values() if v is not None})}  # fmt: skip
     per_set = {}
     for which in v2_dev.SETS:
-        set_recs = recs if which == "12" else records(v2_dev.load_set(which), variant, w)
+        set_recs = recs if which == "12" else records(sets[which], variant, w)
         m = alert_metrics(set_recs, t, median_rule=False)
         per_set[which] = {"caught_on": m["caught_on"], "caught": m["caught"],
                           "episodes": m["shortfall_episodes"], "precision": m["precision"],
                           "alert_episodes": m["alert_episodes"],
                           "false_alerts": m["false_alerts"]}  # fmt: skip
     out["dev_at_threshold"] = per_set
-    _ledger_write({"stage": "development, threshold re-picked", "code": v2_dev._code(),
-                   "prereg": PREREG, **out})  # fmt: skip
+    _ledger_write({"stage": "development, threshold re-picked", "code": code, **out})
     print(json.dumps(out, indent=1))
     return 0
 

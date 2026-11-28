@@ -184,31 +184,127 @@ def test_freeze_needs_a_winner_and_runs_once(
     assert v3_dev.freeze() == 1  # once
 
 
-def test_no_qualifying_threshold_falls_back_to_v1s_0_35(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _patch(tmp_path, monkeypatch)
-    (tmp_path / "v3frozen.json").write_text(json.dumps({"variant": "F+d", "walk_share": 0.3}))
+def _frozen(tmp_path: Path, w: float = 0.3) -> None:
+    frozen = {"variant": "F+d", "walk_share": w, "prereg": v3_dev.PREREG}
+    (tmp_path / "v3frozen.json").write_text(json.dumps(frozen))
+    with (tmp_path / "v3ledger.jsonl").open("a") as f:
+        f.write(json.dumps({"stage": "development, frozen", **frozen}) + "\n")
+
+
+def _stub_alerts(monkeypatch: pytest.MonkeyPatch) -> None:
     alerts = {"recall_on": 0.5, "precision": 0.6, "caught_on": 1, "caught": 1,
               "shortfall_episodes": 2, "false_per_30_days": 0.1, "alert_episodes": 2,
               "false_alerts": 1}  # fmt: skip
     monkeypatch.setattr(v3_dev, "curve", lambda recs: [])
     monkeypatch.setattr(v3_dev, "leave_one_out", lambda recs: (alerts, {}))
     monkeypatch.setattr(v3_dev, "alert_metrics", lambda recs, t, median_rule: alerts)
-    monkeypatch.setattr(v3_dev, "choose", lambda points: None)
     monkeypatch.setattr(v3_dev, "stop_conditions", lambda points, folds: [])
+
+
+@pytest.mark.parametrize(
+    ("pick", "stops", "expected", "fallback"),
+    [(None, [], 0.35, True), ({"threshold": 0.6}, [], 0.6, False),
+     ({"threshold": 0.6}, ["a stop"], 0.35, True)],  # a stop: none chosen, so 0.35 too
+)  # fmt: skip
+def test_no_qualifying_threshold_falls_back_to_v1s_0_35(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pick: dict | None, stops: list[str],
+    expected: float, fallback: bool,
+) -> None:  # fmt: skip
+    _patch(tmp_path, monkeypatch)
+    _frozen(tmp_path)
+    _stub_alerts(monkeypatch)
+    monkeypatch.setattr(v3_dev, "choose", lambda points: pick)
+    monkeypatch.setattr(v3_dev, "stop_conditions", lambda points, folds: stops)
     assert v3_dev.threshold() == 0
     last = _lines(tmp_path)[-1]
     assert last["stage"] == "development, threshold re-picked"
-    assert last["threshold"] == 0.35 and last["fallback"] is True
-    monkeypatch.setattr(v3_dev, "choose", lambda points: {"threshold": 0.6})
-    assert v3_dev.threshold() == 0
-    last = _lines(tmp_path)[-1]
-    assert last["threshold"] == 0.6 and last["fallback"] is False
-    monkeypatch.setattr(v3_dev, "stop_conditions", lambda points, folds: ["a stop"])
-    assert v3_dev.threshold() == 0  # a stop: no threshold chosen, so 0.35 as well
-    last = _lines(tmp_path)[-1]
-    assert last["threshold"] == 0.35 and last["fallback"] is True
+    assert last["threshold"] == expected and last["fallback"] is fallback
+    assert v3_dev.threshold() == 1  # once
+
+
+def test_threshold_refuses_without_the_ledgers_frozen_winner_or_with_mixed_futures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(tmp_path, monkeypatch)
+    _stub_alerts(monkeypatch)
+    assert v3_dev.threshold() == 1  # no frozen file: a message, not a traceback
+    (tmp_path / "v3frozen.json").write_text(
+        json.dumps({"variant": "F+d", "walk_share": 0.3, "prereg": v3_dev.PREREG})
+    )
+    assert v3_dev.threshold() == 1  # not in the ledger
+    (tmp_path / "v3frozen.json").unlink()
+    _frozen(tmp_path, 0.4)
+    (tmp_path / "v3frozen.json").write_text(
+        json.dumps({"variant": "F+d", "walk_share": 0.3, "prereg": v3_dev.PREREG})
+    )
+    assert v3_dev.threshold() == 1  # differs from the ledger's frozen entry
+    (tmp_path / "v3frozen.json").write_text(
+        json.dumps({"variant": "F+d", "walk_share": 0.4, "prereg": v3_dev.PREREG})
+    )
+    one = tmp_path / "v2dev" / "long" / "long-u0.npz"
+    d = dict(np.load(one))
+    d["code"] = np.array("other")
+    np.savez_compressed(one, **d)
+    assert v3_dev.threshold() == 1
+    assert _lines(tmp_path)[-1]["stage"] == "development, threshold refused"
+
+
+def test_freeze_with_mixed_futures_is_refused_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(tmp_path, monkeypatch)
+    entry = {"stage": "development, cross-fitted", "prereg": v3_dev.PREREG, "winner": "F+d"}
+    (tmp_path / "v3ledger.jsonl").write_text(json.dumps(entry) + "\n")
+    one = tmp_path / "v2dev" / "12" / "12-u0.npz"
+    d = dict(np.load(one))
+    d["code"] = np.array("other")
+    np.savez_compressed(one, **d)
+    assert v3_dev.freeze() == 1
+    assert _lines(tmp_path)[-1]["stage"] == "development, freeze refused"
+    assert not (tmp_path / "v3frozen.json").exists()
+
+
+def test_every_ledger_line_carries_the_prereg_and_seven_counted_variants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(tmp_path, monkeypatch)
+    v3_dev._ledger_write({"stage": "anything"})
+    assert v3_dev.score() == 0
+    for e in _lines(tmp_path):
+        assert e["counted_variants"] == 7 and e["prereg"] == v3_dev.PREREG
+
+
+def test_w_for_a_group_is_chosen_without_that_groups_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(tmp_path, monkeypatch)
+    all_sets = {s: v2_dev.load_set(s) for s in v2_dev.SETS}
+    groups = {s: v2_dev.group_of(s) for s in v2_dev.SETS}
+    seen: list[set[str]] = []
+    monkeypatch.setattr(
+        v3_dev, "choose_w",
+        lambda train, variant: seen.append({o["unit"] for r in train.values() for o in r}) or 0.2,
+    )  # fmt: skip
+    recs, fitted = v3_dev.cross_fitted(all_sets, "F+d")
+    assert [f["w"] for f in fitted] == [0.2] * 5
+    for g, train_units in enumerate(seen):
+        held = {u for s in v2_dev.SETS for u, gg in groups[s].items() if gg == g}
+        assert held and not held & train_units
+        assert len(train_units | held) == sum(len(groups[s]) for s in v2_dev.SETS)
+    assert all(len(recs[s]) == len(all_sets[s]) for s in v2_dev.SETS)
+
+
+def test_v1_must_reproduce_its_average_coverage_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch(tmp_path, monkeypatch)
+    v1 = {s: v2_dev.numbers(v2_dev.v1_records(r), v2_dev.v1_records(r))
+          for s, r in {s: v2_dev.load_set(s) for s in v2_dev.SETS}.items()}  # fmt: skip
+    expected = {s: (m["n_origins"], round(m["coverage30"], 3)) for s, m in v1.items()}
+    monkeypatch.setattr(v2_dev, "V1_EXPECTED", expected)
+    monkeypatch.setattr(v3_dev, "V1_AVERAGE", {"12": 0.999})
+    assert v3_dev.score() == 1
+    assert [e["stage"] for e in _lines(tmp_path)] == ["development, score refused"]
 
 
 def test_v1_must_reproduce_before_scoring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -238,3 +334,37 @@ def test_the_harness_futures_are_the_apps_futures_with_the_new_mode_on(tmp_path:
          "walk": np.rint(walk).astype(np.int64), "record": {"history_days": 240}}  # fmt: skip
     ours = v3_dev.futures_of(o, "F+d", 0.3)
     assert np.array_equal(ours, np.asarray(app.simulation.paths, dtype=np.int64))
+
+
+@pytest.mark.parametrize(("variant", "as_of"), [("F+a+d", date(2026, 5, 1)),
+                                                 ("F+d", date(2026, 9, 20)),
+                                                 ("F+a+d", date(2026, 9, 20))])  # fmt: skip
+def test_the_harness_futures_equal_the_apps_for_both_variants_and_a_year_of_history(
+    tmp_path: Path, variant: str, as_of: date
+) -> None:
+    """A second origin per case, F+a+d too, and an origin with over 365 days of history (where
+    v2's and v3's walk windows must be the same)."""
+    from eval.baselines import balance_series
+
+    conn = account(tmp_path, [])
+    own = variant == "F+a+d"
+    base = replace(DEFAULT_OPTIONS, fee_dates=True, own_rate=own)
+    plain = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
+                           options=base)  # fmt: skip
+    app = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
+                         options=replace(base, walk_share=0.4, walk_any_history=True))  # fmt: skip
+    assert plain is not None and plain.simulation is not None
+    assert app is not None and app.simulation is not None and app.inputs is not None
+    walk = random_walk_paths(balance_series(conn, ACCOUNT, as_of))
+    assert walk is not None
+    raw = np.asarray(plain.simulation.paths, dtype=np.int64)
+    o = {"raw": {"F": raw, "Fa": raw}, "walk": np.rint(walk).astype(np.int64)}
+    ours = v3_dev.futures_of(o, variant, 0.4)
+    assert np.array_equal(ours, np.asarray(app.simulation.paths, dtype=np.int64))
+    history = (as_of - date(2025, 9, 2)).days + 1
+    if history >= 365:
+        v2_app = build_forecast(conn, ACCOUNT, "weekday", as_of, None, 30, 100, keep_paths=True,
+                                options=replace(base, walk_share=0.4))  # fmt: skip
+        assert v2_app is not None and v2_app.inputs is not None
+        assert v2_app.inputs.walk_paths == app.inputs.walk_paths
+        assert v2_app.simulation == app.simulation
