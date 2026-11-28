@@ -13,7 +13,10 @@ All off by default: with every option off the forecaster is v1 exactly.
   factor k(h) >= 1, the same for every account; k is fitted on development data.
 - d, random-walk futures (`walk_windows`, `mix_walk`): a fixed share of the futures is replaced,
   from day 1, by the account's own balance changes over 1 to 30 days in the 365 days before the
-  forecast date. Fewer than 365 days of history: no walk futures.
+  forecast date. Fewer than 365 days of history: no walk futures (v2), unless the v3 option
+  `walk_any_history` is on: then walk futures exist whenever the random-walk baseline does (at
+  least 20 windows of 30 days in up to the 365 days before; pre-registration
+  docs/specs/2026-11-28-forecaster-v3-preregistration.md).
 """
 
 import random
@@ -195,13 +198,14 @@ def closing_balances(conn: sqlite3.Connection, account: str, as_of: date) -> lis
 
 
 def walk_windows(
-    closing: Sequence[int], horizon: int, history_days: int
+    closing: Sequence[int], horizon: int, history_days: int, year_required: bool = True
 ) -> tuple[tuple[int, ...], ...]:  # fmt: skip
     """The walk's paths: the forecast date's balance (the last of `closing`, one closing balance a
     day up to that date) plus each past window's change since its first day, for windows in the
-    365 days before the date (as eval.baselines.random_walk_paths). Empty with fewer than 365
-    days of history or too few windows."""
-    if history_days < WALK_LOOKBACK_DAYS or not closing:
+    365 days before the date (as eval.baselines.random_walk_paths). Empty with too few windows,
+    and, when `year_required` (v2), with fewer than 365 days of history; with it off (v3) the
+    baseline's own rule alone decides."""
+    if not closing or (year_required and history_days < WALK_LOOKBACK_DAYS):
         return ()
     n = len(closing)
     first_start = max(0, n - 1 - WALK_LOOKBACK_DAYS)

@@ -106,6 +106,9 @@ class ForecastOptions:
     own_rate: bool = False
     stretch: tuple[float, ...] = ()
     walk_share: float = 0.0
+    # Forecaster v3 (pre-registration 2026-11-28), off by default: d's walk futures exist
+    # whenever the random-walk baseline does (no 365-day rule). False is v2's d exactly.
+    walk_any_history: bool = False
 
 
 DEFAULT_OPTIONS = ForecastOptions()
@@ -142,6 +145,8 @@ def forecaster_settings(
     }
     v2 = {"fee_dates": chosen.fee_dates, "own_rate": chosen.own_rate,
           "stretch": list(chosen.stretch), "walk_share": chosen.walk_share}  # fmt: skip
+    if chosen.walk_any_history:  # only when on: v2's saved settings stay valid
+        v2["walk_any_history"] = True
     if chosen.fee_dates or chosen.own_rate or chosen.stretch or chosen.walk_share:
         out["v2"] = v2  # only when on: the settings of every v1 run saved so far stay valid
     return out
@@ -317,7 +322,8 @@ def build_forecast(
             fee_path=None if fee_dates is None else fee_dates.cumulative,
             own_rate=options.own_rate, stretch=options.stretch,
             walk_paths=(walk_windows(closing_balances(conn, account, start.data_last_updated),
-                                     horizon, (start.data_last_updated - first_posted).days + 1)
+                                     horizon, (start.data_last_updated - first_posted).days + 1,
+                                     year_required=not options.walk_any_history)
                         if options.walk_share > 0 else ()),
             walk_share=options.walk_share,
         )  # fmt: skip
