@@ -4,7 +4,8 @@ Pre-registration docs/specs/2026-11-28-forecaster-v3-preregistration.md (rule 59
 16954b4). One command does everything on one code commit:
 
     python -m eval.v3_fresh run --berka ../lookahead-runs/data/berka --jobs 8
-    python -m eval.v3_fresh dry-run --berka ../lookahead-runs/data/berka --jobs 8
+    python -m eval.v3_fresh dry-run --berka ../lookahead-runs/data/berka --jobs 8 [--slice 2 10]
+    python -m eval.v3_fresh check                # every refusal run would give now; no data
 
 `run`:
 1. Refuses (and writes the refusal to the ledger) unless the pre-registration is committed,
@@ -122,7 +123,9 @@ def _frozen_options(frozen: Record) -> Any:
 def _unit(conn: Any, unit: str, days: Sequence[Any], archetype: str, frozen: Record,
           saved: Path | None, fresh: bool) -> Record:  # fmt: skip
     """Every origin of one unit: v1's record and the winner's, and the checks this unit adds.
-    `saved` (dry run): the unit's saved development futures, which must be equal."""
+    `saved` (dry run): the unit's saved development futures, which must be equal. The
+    equivalence test runs at the first origin and at the first origin with a walk; a unit with
+    no walk at any origin has no scored origin (reading 3), so its first origin is enough."""
     variant, w = frozen["variant"], float(frozen["walk_share"])
     v1_recs, win_recs, raws, walks = [], [], {k: [] for k in v2_dev.RAW}, []
     checks: list[bool] = []
@@ -369,8 +372,8 @@ def numbers_problems(res: Record) -> list[str]:
                     out.append(f"{s}: {who}'s {k} is not a number")
     for who in ("pooled_v1", "pooled_winner"):
         for k in ("caught_rate", "precision"):
-            v = res[who][k]
-            if v is None or not math.isfinite(float(v)):
+            v = res[who][k]  # None (no dips or no alerts pooled): (d) fails, not void
+            if v is not None and not math.isfinite(float(v)):
                 out.append(f"{who}'s {k} is not a number")
     return out
 
@@ -608,7 +611,9 @@ def _code(root: Path) -> str:
 
 
 def _clean(root: Path) -> bool:
-    return not git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip()
+    """No tracked file changed, the run's own ledger aside (it appends to it as it goes)."""
+    return not git(root, "status", "--porcelain", "--untracked-files=no", "--", ".",
+                   f":(exclude){LEDGER.as_posix()}").stdout.strip()  # fmt: skip
 
 
 def dry_run(root: Path, berka: Path, jobs: int, slice_: tuple[int, int] | None = None) -> int:
@@ -623,6 +628,8 @@ def dry_run(root: Path, berka: Path, jobs: int, slice_: tuple[int, int] | None =
     if frozen is None or threshold is None:
         print("refused: " + "; ".join(reasons))
         return 2
+    if reasons:
+        print("note: `run` would be refused: " + "; ".join(reasons))
     ids = dev_ids()
     if slice_ is not None:
         ids = {"12": ids["12"][: slice_[0]], "long": ids["long"][: slice_[0]],
@@ -649,6 +656,14 @@ def dry_run(root: Path, berka: Path, jobs: int, slice_: tuple[int, int] | None =
         )
     print("dry run: " + ("every unit reproduced" if not problems else "\n  ".join(problems)))
     return 0 if not problems else 3
+
+
+def check(root: Path) -> int:
+    """Every refusal `run` would give now, printed; writes nothing, opens no data."""
+    reasons = refusals(root)
+    print("ready: `run` would not be refused" if not reasons
+          else "`run` would be refused:\n  " + "\n  ".join(reasons))  # fmt: skip
+    return 0 if not reasons else 2
 
 
 def run(root: Path, berka: Path, jobs: int) -> int:
@@ -710,14 +725,22 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("command", choices=("run", "dry-run"))
-    parser.add_argument("--berka", type=Path, required=True, help="the Berka raw files folder")
+    parser.add_argument("command", choices=("run", "dry-run", "check"))
+    parser.add_argument("--berka", type=Path, help="the Berka raw files folder")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--slice", type=int, nargs=2, metavar=("PERSONAS", "BERKA"),
                         help="dry-run only: the first PERSONAS of each synthetic set and the "
                              "first BERKA accounts")  # fmt: skip
     args = parser.parse_args(argv)
     root = Path.cwd()
+    if args.command == "check":
+        return check(root)
+    if args.slice is not None and args.command != "dry-run":
+        parser.error("--slice is for dry-run only; run always uses every fresh unit")
+    if args.slice is not None and min(args.slice) < 1:
+        parser.error("--slice needs at least 1 persona per set and 1 Berka account")
+    if args.berka is None:
+        parser.error("--berka is required")
     if args.command == "dry-run":
         return dry_run(root, args.berka, args.jobs, tuple(args.slice) if args.slice else None)
     return run(root, args.berka, args.jobs)

@@ -246,8 +246,7 @@ def test_a_score_that_is_not_a_number_is_void() -> None:
            "pooled_v1": {"caught_rate": 0.9, "precision": 0.7},
            "pooled_winner": {"caught_rate": None, "precision": 0.7}}  # fmt: skip
     problems = v3_fresh.numbers_problems(res)
-    assert problems == ["12: winner's coverage_all is not a number",
-                        "pooled_winner's caught_rate is not a number"]  # fmt: skip
+    assert problems == ["12: winner's coverage_all is not a number"]  # pooled None: (d) fails
 
 
 def test_short_futures_and_changes_during_the_run_are_void() -> None:
@@ -427,3 +426,99 @@ def test_the_dry_run_problems_name_saved_differences_and_v1(
 
 def test_berka_accounts_are_matched_as_numbers_whether_listed_as_text_or_not() -> None:
     assert v3_fresh.berka_accounts({"berka": ["30", 4512]}) == [30, 4512]
+
+
+def test_the_runs_own_ledger_lines_are_not_a_change_but_other_files_are(tmp_path: Path) -> None:
+    _repo(tmp_path)
+    ledger = tmp_path / v3_fresh.LEDGER
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps({"status": "refused"}) + "\n")
+    (tmp_path / "code.py").write_text("x = 1\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "first attempt committed")
+    with ledger.open("a") as f:  # the next attempt appends as it runs
+        f.write(json.dumps({"status": "started"}) + "\n")
+    assert v3_fresh._clean(tmp_path)
+    (tmp_path / "code.py").write_text("x = 2\n")
+    assert not v3_fresh._clean(tmp_path)
+
+
+def test_slice_is_refused_with_run_and_must_be_positive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(v3_fresh, "run", lambda *a: pytest.fail("run must not start"))
+    monkeypatch.setattr(v3_fresh, "dry_run", lambda *a: pytest.fail("dry run must not start"))
+    for argv in (["run", "--slice", "2", "2", "--berka", "b"],
+                 ["dry-run", "--slice", "0", "3", "--berka", "b"],
+                 ["run"]):  # fmt: skip
+        with pytest.raises(SystemExit):
+            v3_fresh.main(argv)
+
+
+def test_check_prints_the_refusals_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(v3_fresh, "refusals", lambda root: ["no frozen winner"])
+    assert v3_fresh.main(["check"]) == 2
+    monkeypatch.setattr(v3_fresh, "refusals", lambda root: [])
+    assert v3_fresh.main(["check"]) == 0
+    assert not (tmp_path / v3_fresh.LEDGER).exists()
+
+
+def test_a_slice_dry_run_never_reads_fresh_ids_nor_writes_the_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frozen = {"variant": "F+d", "walk_share": 0.4, "own_rate": False}
+    monkeypatch.setattr(v3_fresh, "frozen_and_threshold", lambda root: (frozen, 0.4, []))
+    monkeypatch.setattr(v3_fresh, "dev_ids", lambda: {"12": ["a", "b", "c"],
+                        "long": ["d", "e", "f"], "berka": ["1", "2", "3"]})  # fmt: skip
+    seen: list[dict] = []
+
+    def compute(ids: dict, b: Path, j: int, f: dict, attempt: object, fresh: bool) -> dict:
+        assert attempt is None and fresh is False
+        seen.append(ids)
+        units = {s: [{**u, "matches_saved": True} for u in _units(len(ids[s]))] for s in ids}
+        return units
+
+    monkeypatch.setattr(v3_fresh, "compute", compute)
+    monkeypatch.setattr(v3_fresh, "fresh_ids", lambda a: pytest.fail("no fresh id"))
+    monkeypatch.setattr(v3_fresh, "append", lambda *a: pytest.fail("no ledger line"))
+    monkeypatch.setattr(v3_fresh, "_code", lambda root: "c")
+    monkeypatch.setattr(v3_fresh, "_clean", lambda root: True)
+    pool = {"caught_rate": 0.9, "precision": 0.7}
+    monkeypatch.setattr(v3_fresh, "results", lambda pools, t: {
+        "per_set": {}, "pooled_v1": pool, "pooled_winner": pool, "conditions": {}})  # fmt: skip
+    monkeypatch.setattr(v3_fresh, "result_text", lambda entry: "x\n")
+    monkeypatch.setattr(v3_fresh, "summary_core", lambda recs: {
+        "n": 0, "coverage30": 0.0, "coverage_all": 0.0})  # fmt: skip
+    assert v3_fresh.dry_run(tmp_path, Path("b"), 1, (2, 1)) == 0
+    assert seen == [{"12": ["a", "b"], "long": ["d", "e"], "berka": ["1"]}]
+    assert not (tmp_path / v3_fresh.LEDGER).exists()
+
+
+def test_the_pre_registration_must_be_the_approved_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    _repo(tmp_path)
+    spec = tmp_path / v3_fresh.PREREG_FILE
+    spec.parent.mkdir(parents=True)
+    spec.write_text("# Forecaster v3: pre-registration (approved, 2026-11-28)\r\nrule\r\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "approved")
+    approved = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()  # fmt: skip
+    monkeypatch.setattr(v3_fresh, "APPROVED", approved)
+    pin = f"the pre-registration is not the version approved in {approved}"
+    assert pin not in v3_fresh.refusals(tmp_path)
+    spec.write_text("# Forecaster v3: pre-registration (approved, 2026-11-28)\r\nlooser\r\n")
+    _git(tmp_path, "commit", "-q", "-am", "relaxed later")
+    assert pin in v3_fresh.refusals(tmp_path)
+
+
+def test_no_dips_or_no_alerts_pooled_is_not_void() -> None:
+    num = {"n_origins": 1, "coverage_all": 0.5}
+    res = {"per_set": {"12": {"v1": num, "winner": num}},
+           "pooled_v1": {"caught_rate": None, "precision": None},
+           "pooled_winner": {"caught_rate": float("nan"), "precision": None}}  # fmt: skip
+    assert v3_fresh.numbers_problems(res) == ["pooled_winner's caught_rate is not a number"]
