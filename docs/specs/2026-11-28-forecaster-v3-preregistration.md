@@ -1,4 +1,4 @@
-# Forecaster v3: pre-registration (draft, 2026-11-28)
+# Forecaster v3: pre-registration (approved, 2026-11-28)
 
 I chose this rule after seeing development numbers. v2's target was absolute: average 80% band
 coverage between 75 and 85 percent and day-30 coverage at least 70 percent on every set. No setting
@@ -205,14 +205,52 @@ New in v3:
   before the dip for 19 to 21 of 52 dips, against 25 of 52 for v1, and precision fell from 76% to
   65-69%. Condition (d) uses "on", which did not change there (47 of 52). "Opened" is reported but
   is not a condition.
+- **Development scoring reuses the v2 development futures** (commit fd3be33) and their saved
+  random-walk windows, backed by the equivalence tests (tests/test_forecast_v3.py: the harness's
+  F+d and F+a+d futures equal the forecaster's own with `walk_any_history` on, under and over a
+  year of history).
 - **Berka outweighs the synthetic sets in condition (d)**, because its counts are larger (283
   development dips against 52 and 51).
 
 ## 7. My prediction, written before any v3 run
 
-it improves from v1
+F+d wins at w=0.4 and passes on all four conditions; the closest call is (c) on the 12-month set,
+about +2-3.
 
 ## 8. Readings, recorded before any scoring
+
+Points the text above leaves open, read by me on 2026-11-28 before any v3 development number
+exists:
+
+1. **Development data.** The saved v2 development futures (commit fd3be33) and their saved walk
+   windows are used, with no re-simulation. The equivalence tests back it.
+2. **Fresh run code path.** The fresh futures are built the same way as on development data:
+   simulate F or F+a and the walk windows, then mix them in the harness, with the same
+   equivalence test.
+3. **Scored origins.** Those not already below the line and with a walk (at least 20 windows of
+   30 days), the same origins for v1 and the winner.
+4. **Void count.** "Units × 40 origins" counts every origin, not only scored ones.
+5. **Walk mixing.** The first round(w × 500) futures are replaced, with seed 0, as the app does.
+6. **All comparisons on unrounded numbers, with these boundaries.** Eligibility's "closer than
+   v1" is strict; "between 75 and 85" includes both ends; "not above 85" means at most 85%; "not
+   lower" lets a tie pass; "at least +1.0" means a skill of at least 0.010; "at most 3 points
+   below" means at least v1 minus 0.03.
+7. **Pooled skill.** Within a set, the ratio of mean errors over scored origins; then the mean of
+   the three sets.
+8. **Condition (d).** Counts are added across the three sets, then one rate each. "Caught" counts
+   dips where an alert was on in the 30 days before; precision is correct alerts over all alerts.
+   Both use the probability-only alert rule (no median test).
+9. **A stop condition counts as "no qualifying threshold"**, so the winner uses 0.35.
+10. **How the threshold is chosen.** On all 20 personas of the 12-month development set, every
+    origin, at the frozen w. Leave-one-persona-out results are reported only.
+11. **Ties.** An exact tie in w (cross-fit or freeze) goes to the smaller w.
+12. **v1 reproduce check on the dry run** uses origins, day-30 coverage and average coverage: 726 /
+    717 / 7,135; 49.0 / 58.7 / 75.3; 58.9 / 63.1 / 57.0.
+13. **Budgets.** Adoption covers the 30-day forecast, and budgets use their horizon: the app
+    builds walk windows at the forecast's own horizon, so budgets (up to 31 days ahead) use
+    31-day windows, while all scores use 30-day windows.
+14. **The 22 diagnostic settings** are recorded in one "diagnostic, not counted" ledger line
+    before scoring, so the ledger matches the disclosure.
 
 ## 9. Known risks
 
