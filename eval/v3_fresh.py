@@ -57,6 +57,7 @@ from lookahead.alerts import PROBABILITY_THRESHOLD
 from lookahead.forecast.path import DEFAULT_OPTIONS, build_forecast
 
 PREREG_FILE = Path("docs/specs/2026-11-28-forecaster-v3-preregistration.md")
+APPROVED = "16954b4"  # the commit that approved the pre-registration (readings recorded)
 LEDGER = Path("docs/results/v3_fresh_ledger.jsonl")
 RESULT = Path("docs/results/v3_fresh_result.md")
 SAVED_DEV = Path("data/backtest/v2dev")  # eval.v2_dev's OUT, the saved development futures
@@ -124,28 +125,41 @@ def _unit(conn: Any, unit: str, days: Sequence[Any], archetype: str, frozen: Rec
     `saved` (dry run): the unit's saved development futures, which must be equal."""
     variant, w = frozen["variant"], float(frozen["walk_share"])
     v1_recs, win_recs, raws, walks = [], [], {k: [] for k in v2_dev.RAW}, []
-    equivalent = None
+    checks: list[bool] = []
+    walk_checked = False
+    futures_ok = True
     for i, origin in enumerate(days):
         rec, paths, walk = v2_dev._origin(conn, unit, origin, archetype)
         rec["held_out"] = fresh
         o = {"record": rec, "unit": unit, "raw": paths,
              "walk": np.rint(walk).astype(np.int64)}  # fmt: skip
         mixed = v3_dev.futures_of(o, variant, w)
-        if i == 0:  # the equivalence test: the forecaster's own futures with the frozen options
+        futures_ok = (
+            futures_ok
+            and mixed.shape[0] == FUTURES
+            and all(np.asarray(paths[k]).shape[0] == FUTURES for k in v2_dev.RAW)
+        )
+        has_walk = len(o["walk"]) > 0
+        # the equivalence test: the forecaster's own futures with the frozen options, at the
+        # first origin and at the first origin with a walk (where the mixing is exercised)
+        if i == 0 or (has_walk and not walk_checked):
             f = build_forecast(conn, unit, "weekday", origin, None, 30, FUTURES, keep_paths=True,
                                options=_frozen_options(frozen))  # fmt: skip
-            equivalent = (
+            checks.append(
                 f is not None
                 and f.simulation is not None
                 and np.array_equal(np.asarray(f.simulation.paths, dtype=np.int64), mixed)
             )
+            walk_checked = walk_checked or has_walk
         v1_recs.append({**rec, "unit": unit})
         win_recs.append(v2_dev.record_of(o, mixed))
         if saved is not None:
             for k in v2_dev.RAW:
                 raws[k].append(paths[k])
             walks.append(o["walk"])
-    out: Record = {"unit": unit, "v1": v1_recs, "winner": win_recs, "equivalent": equivalent}
+    out: Record = {"unit": unit, "v1": v1_recs, "winner": win_recs,
+                   "equivalent": bool(checks) and all(checks), "walk_checked": walk_checked,
+                   "futures_ok": futures_ok}  # fmt: skip
     if saved is not None:
         out["matches_saved"] = _matches_saved(saved, raws, walks, v1_recs)
     return out
@@ -345,6 +359,22 @@ def dry_run_problems(pools: dict[str, list[Record]]) -> list[str]:
     return out
 
 
+def numbers_problems(res: Record) -> list[str]:
+    """A score that is NaN or missing makes the attempt void (section 5), names only."""
+    out = []
+    for s, m in res["per_set"].items():
+        for who in ("v1", "winner"):
+            for k, v in m[who].items():
+                if v is None or not math.isfinite(float(v)):
+                    out.append(f"{s}: {who}'s {k} is not a number")
+    for who in ("pooled_v1", "pooled_winner"):
+        for k in ("caught_rate", "precision"):
+            v = res[who][k]
+            if v is None or not math.isfinite(float(v)):
+                out.append(f"{who}'s {k} is not a number")
+    return out
+
+
 def berka_list_locked() -> bool:
     """The fresh Berka list still matches its locked fingerprint (read inside an open attempt)."""
     from eval.fresh_set import _read, list_hash
@@ -355,27 +385,37 @@ def berka_list_locked() -> bool:
 
 
 def void_problems(
-    pools: dict[str, list[Record]], code: str, run_code: str, berka_locked: bool = True
+    pools: dict[str, list[Record]], code: str, run_code: str, berka_locked: bool = True,
+    clean: bool = True, expected: dict[str, int] | None = None, fingerprints: bool = True,
 ) -> list[str]:  # fmt: skip
     """Counts only: what makes the fresh attempt void (no score is in the message)."""
     out = []
+    if not clean:
+        out.append("tracked files changed during the run")
     if not berka_locked:
         out.append("berka: the fresh list does not match its locked fingerprint")
     if code != run_code:
         out.append("the code commit changed during the run")
     for s, units in pools.items():
-        if len(units) != EXPECTED_UNITS[s]:
-            out.append(f"{s}: {len(units)} units, expected {EXPECTED_UNITS[s]}")
+        want = (expected or EXPECTED_UNITS)[s]
+        if len(units) != want:
+            out.append(f"{s}: {len(units)} units, expected {want}")
         if any(len(u["v1"]) != ORIGINS or len(u["winner"]) != ORIGINS for u in units):
             out.append(f"{s}: a unit without exactly {ORIGINS} origins")
         recs = _records(units, "v1")
-        if any(r["futures"] != FUTURES for r in recs):
+        if any(r["futures"] != FUTURES for r in recs) or any(
+            u.get("futures_ok") is not True for u in units
+        ):
             out.append(f"{s}: an origin without {FUTURES} futures")
         if any(r.get("logic") != FORECASTER_LOGIC for r in recs):
             out.append(f"{s}: a record from another forecaster logic version")
         if any(u["equivalent"] is not True for u in units):
             out.append(f"{s}: the equivalence test failed")
-        if s != "berka" and any(u.get("fingerprint_ok") is not True for u in units):
+        if (
+            fingerprints
+            and s != "berka"
+            and any(u.get("fingerprint_ok") is not True for u in units)
+        ):
             out.append(f"{s}: a fresh persona does not match its locked fingerprint")
         bad = 0
         for r in recs + _records(units, "winner"):
@@ -416,6 +456,11 @@ def frozen_and_threshold(root: Path) -> tuple[Record | None, float | None, list[
     picked = [e for e in entries if e.get("stage") == "development, threshold re-picked"]
     if frozen.get("prereg") != v3_dev.PREREG:
         reasons.append("the frozen winner is not this pre-registration's")
+    scored = [e for e in entries if e.get("stage") == "development, cross-fitted"]
+    if not scored or {e.get("winner") for e in scored} != {frozen.get("variant")}:
+        reasons.append("the frozen variant is not the development stage's winner")
+    if not git(root, "ls-files", str(v3_dev.FROZEN)).stdout.strip():
+        reasons.append("the frozen file is not committed")
     if len(froze) != 1 or any(froze[0].get(k) != frozen.get(k)
                               for k in ("variant", "walk_share", "own_rate")):  # fmt: skip
         reasons.append("the frozen file does not match the development ledger")
@@ -440,8 +485,11 @@ def refusals(root: Path) -> list[str]:
     if not prereg.exists() or not git(root, "ls-files", str(PREREG_FILE)).stdout.strip():
         out.append("the pre-registration is not committed")
     else:
-        if "approved" not in prereg.read_text(encoding="utf-8").splitlines()[0]:
+        if "(approved, " not in prereg.read_text(encoding="utf-8").splitlines()[0]:
             out.append("the pre-registration is not approved")
+        pinned = git(root, "rev-parse", f"{APPROVED}:{PREREG_FILE.as_posix()}").stdout.strip()
+        if not pinned or git(root, "hash-object", str(PREREG_FILE)).stdout.strip() != pinned:
+            out.append(f"the pre-registration is not the version approved in {APPROVED}")
         if git(root, "status", "--porcelain", "--", str(PREREG_FILE)).stdout.strip():
             out.append("the pre-registration has changed since its commit")
     if git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
@@ -489,6 +537,13 @@ def _pct(x: float | None) -> str:
     return "-" if x is None else f"{100 * x:.1f}%"
 
 
+def _precision(a: Record) -> str:
+    alerts, false = a["alert_episodes"], a["false_alerts"]
+    return (
+        "-" if not alerts else f"{100 * (alerts - false) / alerts:.1f}% ({alerts - false}/{alerts})"
+    )
+
+
 def result_text(entry: Record) -> str:
     names = {"12": "12-month", "long": "24-month", "berka": "Berka"}
     r, frozen = entry["fresh"], entry["frozen"]
@@ -502,8 +557,8 @@ def result_text(entry: Record) -> str:
         f"{entry['counted_variants']}. Skills are CRPS skill, mean of 30 days, in points.",
         "",
         "| set | n (units) | v1 average / day 30 | winner average / day 30 | winner vs v1 | "
-        "v1 vs walk | winner vs walk | (a) | (b) | (c) |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "v1 vs walk | winner vs walk | v1 vs stays | winner vs stays | (a) | (b) | (c) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for s in SETS:
         m = r["per_set"][s]
@@ -511,8 +566,9 @@ def result_text(entry: Record) -> str:
         lines.append(
             f"| {names[s]} | {w['n_origins']} ({w['n_units']}) | {_pct(v['coverage_all'])} / "
             f"{_pct(v['coverage30'])} | {_pct(w['coverage_all'])} / {_pct(w['coverage30'])} | "
-            f"{100 * w['skill_vs_v1']:+.1f} | {100 * v['skill_vs_walk']:+.1f} | "
-            f"{100 * w['skill_vs_walk']:+.1f} | {'pass' if cond['a'][s] else 'FAIL'} | "
+            f"{100 * w['skill_vs_v1']:+.2f} | {100 * v['skill_vs_walk']:+.2f} | "
+            f"{100 * w['skill_vs_walk']:+.2f} | {100 * v['skill_vs_stays']:+.2f} | "
+            f"{100 * w['skill_vs_stays']:+.2f} | {'pass' if cond['a'][s] else 'FAIL'} | "
             f"{'pass' if cond['b'][s] else 'FAIL'} | {'pass' if cond['c'][s] else 'FAIL'} |"
         )
     pv, pw = r["pooled_v1"], r["pooled_winner"]
@@ -532,6 +588,7 @@ def result_text(entry: Record) -> str:
         lines.append(f"| {names[s]}: on / opened before the dip | {av['caught_on']} / "
                      f"{av['caught']} of {av['shortfall_episodes']} | {aw['caught_on']} / "
                      f"{aw['caught']} of {aw['shortfall_episodes']} |")  # fmt: skip
+        lines.append(f"| {names[s]}: precision | {_precision(av)} | {_precision(aw)} |")
     d = cond["d"]
     lines += [
         "",
@@ -550,14 +607,46 @@ def _code(root: Path) -> str:
     return git(root, "rev-parse", "HEAD").stdout.strip()
 
 
-def dry_run(root: Path, berka: Path, jobs: int) -> int:
-    """Step 2 alone, development data only; writes nothing to the ledger."""
-    frozen, _, reasons = frozen_and_threshold(root)
-    if frozen is None:
+def _clean(root: Path) -> bool:
+    return not git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip()
+
+
+def dry_run(root: Path, berka: Path, jobs: int, slice_: tuple[int, int] | None = None) -> int:
+    """Step 2 alone, development data only; writes nothing to the ledger. With `slice_`
+    (personas per synthetic set, Berka accounts), only the first units of each list: every step
+    a fresh run takes (the saved-futures comparison, the equivalence test, the void rules, the
+    numbers, the adopt rule and the result file) runs on them; v1's development numbers need
+    every unit, so that one check is left out and said so."""
+    import time
+
+    frozen, threshold, reasons = frozen_and_threshold(root)
+    if frozen is None or threshold is None:
         print("refused: " + "; ".join(reasons))
         return 2
-    pools = compute(dev_ids(), berka, jobs, frozen, None, False)
+    ids = dev_ids()
+    if slice_ is not None:
+        ids = {"12": ids["12"][: slice_[0]], "long": ids["long"][: slice_[0]],
+               "berka": ids["berka"][: slice_[1]]}  # fmt: skip
+    start = time.time()
+    pools = compute(ids, berka, jobs, frozen, None, False)
+    seconds = time.time() - start
     problems = dry_run_problems(pools)
+    if slice_ is not None:
+        problems = [p for p in problems if "v1 does not reproduce" not in p]
+        sizes = {s: len(ids[s]) for s in SETS}
+        problems += void_problems(pools, _code(root), _code(root), True, _clean(root), sizes,
+                                  fingerprints=False)  # fmt: skip
+        res = results(pools, threshold)
+        problems += numbers_problems(res)
+        entry = {"time": "dry run", "code_commit": _code(root), "prereg_commit": APPROVED,
+                 "counted_variants": v3_dev.COUNTED, "threshold": threshold, "frozen": frozen,
+                 "fresh": res}  # fmt: skip
+        lines = result_text(json.loads(json.dumps(entry, default=float))).count("\n")
+        origins_n = sum(len(u["v1"]) for units in pools.values() for u in units)
+        print(
+            f"slice: {sizes}, {origins_n} origins in {seconds:.0f} s; v1's development numbers "
+            f"not checked (they need every unit); result file of {lines} lines built"
+        )
     print("dry run: " + ("every unit reproduced" if not problems else "\n  ".join(problems)))
     return 0 if not problems else 3
 
@@ -590,14 +679,18 @@ def run(root: Path, berka: Path, jobs: int) -> int:
         append(root, {**ctx, "status": DRY_RUN_PASSED})
         print("dry run passed; now the fresh units", flush=True)
         pools = compute(fresh_ids(attempt), berka, jobs, frozen, attempt, True)
-        problems = void_problems(pools, ctx["code_commit"], _code(root), berka_list_locked())
+        problems = void_problems(pools, ctx["code_commit"], _code(root), berka_list_locked(),
+                                 _clean(root))  # fmt: skip
+        fresh_results = None
+        if not problems:
+            fresh_results = results(pools, threshold)
+            problems = numbers_problems(fresh_results)
         if problems:
             append(root, {**ctx, "status": "void", "problems": problems})
             recorded = True
             print("VOID (no number shown):\n  " + "\n  ".join(problems))
             return 4
-        entry = {**ctx, "status": "completed", "development": dev,
-                 "fresh": results(pools, threshold)}  # fmt: skip
+        entry = {**ctx, "status": "completed", "development": dev, "fresh": fresh_results}
         append(root, entry)
         recorded = True
     except BaseException as e:
@@ -620,10 +713,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("run", "dry-run"))
     parser.add_argument("--berka", type=Path, required=True, help="the Berka raw files folder")
     parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument("--slice", type=int, nargs=2, metavar=("PERSONAS", "BERKA"),
+                        help="dry-run only: the first PERSONAS of each synthetic set and the "
+                             "first BERKA accounts")  # fmt: skip
     args = parser.parse_args(argv)
     root = Path.cwd()
     if args.command == "dry-run":
-        return dry_run(root, args.berka, args.jobs)
+        return dry_run(root, args.berka, args.jobs, tuple(args.slice) if args.slice else None)
     return run(root, args.berka, args.jobs)
 
 

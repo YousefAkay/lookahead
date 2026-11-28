@@ -34,12 +34,13 @@ def test_the_fresh_set_opens_only_after_this_attempts_dry_run_passed(tmp_path: P
 
 
 def test_fresh_ids_and_fresh_workers_refuse_without_an_open_attempt() -> None:
-    with pytest.raises(ValueError):
+    gate = "opens only inside"
+    with pytest.raises(ValueError, match=gate):
         v3_fresh.fresh_ids(None)
     frozen = {"variant": "F+d", "walk_share": 0.3, "own_rate": False}
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=gate):
         v3_fresh._synthetic_job(("v3-SAL-04", "12", frozen, None, True))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=gate):
         v3_fresh._berka_job((1, None, frozen, None, True))
 
 
@@ -54,7 +55,8 @@ def test_a_units_mixed_futures_equal_the_forecasters_own_with_the_frozen_options
     for frozen in ({"variant": "F+d", "walk_share": 0.4, "own_rate": False},
                    {"variant": "F+a+d", "walk_share": 0.2, "own_rate": True}):  # fmt: skip
         out = v3_fresh._unit(conn, ACCOUNT, days, "SAL", frozen, None, True)
-        assert out["equivalent"] is True
+        assert out["equivalent"] is True and out["walk_checked"] is True
+        assert out["futures_ok"] is True
         assert len(out["v1"]) == len(out["winner"]) == 2
         assert all(r["held_out"] is True and r["unit"] == ACCOUNT for r in out["v1"])
         assert out["winner"][0]["crps_forecast"] != out["v1"][0]["crps_forecast"]
@@ -143,7 +145,8 @@ def _rec(unit: str, k: int, logic: int = 3, futures: int = 500) -> dict:
 def _units(n: int, origins: int = 40, **kw: object) -> list[dict]:
     return [{"unit": f"u{i}", "v1": [_rec(f"u{i}", k, **kw) for k in range(origins)],  # type: ignore[arg-type]
              "winner": [_rec(f"u{i}", k, **kw) for k in range(origins)],  # type: ignore[arg-type]
-             "equivalent": True, "fingerprint_ok": True} for i in range(n)]  # fmt: skip
+             "equivalent": True, "fingerprint_ok": True, "futures_ok": True}
+            for i in range(n)]  # fmt: skip
 
 
 def test_void_rules_name_counts_only() -> None:
@@ -172,23 +175,108 @@ def _dev_ledger(root: Path, *entries: dict) -> None:
     path.write_text("".join(json.dumps(e) + "\n" for e in entries))
 
 
+def _git(root: Path, *args: str) -> None:
+    import subprocess
+
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def _repo(root: Path) -> None:
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "t@example.com")
+    _git(root, "config", "user.name", "t")
+
+
 def test_the_frozen_winner_and_threshold_must_match_the_development_ledger(
     tmp_path: Path,
 ) -> None:
+    _repo(tmp_path)
     assert v3_fresh.frozen_and_threshold(tmp_path)[2] == ["no frozen winner"]
     frozen = {"variant": "F+d", "walk_share": 0.4, "own_rate": False, "prereg": v3_dev.PREREG}
+    scored = [{"stage": "development, cross-fitted", "variant": v, "winner": "F+d"}
+              for v in ("F+d", "F+a+d")]  # fmt: skip
     path = tmp_path / v3_dev.FROZEN
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(frozen))
-    _dev_ledger(tmp_path, {"stage": "development, frozen", **frozen})
+    _dev_ledger(tmp_path, *scored, {"stage": "development, frozen", **frozen})
+    assert "the frozen file is not committed" in v3_fresh.frozen_and_threshold(tmp_path)[2]
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "frozen")
     assert v3_fresh.frozen_and_threshold(tmp_path)[1] is None  # not re-picked yet
-    _dev_ledger(tmp_path, {"stage": "development, frozen", **frozen},
-                {"stage": "development, threshold re-picked", "variant": "F+d",
-                 "walk_share": 0.4, "threshold": 0.35})  # fmt: skip
+    picked = {"stage": "development, threshold re-picked", "variant": "F+d", "walk_share": 0.4,
+              "threshold": 0.35}  # fmt: skip
+    _dev_ledger(tmp_path, *scored, {"stage": "development, frozen", **frozen}, picked)
     got, threshold, reasons = v3_fresh.frozen_and_threshold(tmp_path)
     assert got == frozen and threshold == 0.35 and reasons == []
+    other = [{**e, "winner": "F+a+d"} for e in scored]
+    _dev_ledger(tmp_path, *other, {"stage": "development, frozen", **frozen}, picked)
+    assert (
+        "the frozen variant is not the development stage's winner"
+        in (v3_fresh.frozen_and_threshold(tmp_path)[2])
+    )
+    _dev_ledger(tmp_path, *scored, {"stage": "development, frozen", **frozen}, picked)
     path.write_text(json.dumps({**frozen, "walk_share": 0.3}))
     assert v3_fresh.frozen_and_threshold(tmp_path)[2]  # edited after freezing
+
+
+def test_a_completed_run_in_the_ledgers_history_or_an_uncommitted_ledger_is_refused(
+    tmp_path: Path,
+) -> None:
+    _repo(tmp_path)
+    ledger = tmp_path / v3_fresh.LEDGER
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(json.dumps({"status": "started"}) + "\n")
+    assert "the ledger is not committed: commit every attempt before the next" in (
+        v3_fresh.refusals(tmp_path)
+    )
+    ledger.write_text(json.dumps({"status": "completed"}) + "\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "done")
+    ledger.write_text("")
+    _git(tmp_path, "commit", "-q", "-am", "emptied")
+    assert v3_fresh.completed_in_history(tmp_path)
+    assert "a completed run is in the ledger's history: the fresh set is used" in (
+        v3_fresh.refusals(tmp_path)
+    )
+
+
+def test_a_score_that_is_not_a_number_is_void() -> None:
+    num = {"n_origins": 1, "coverage_all": 0.5}
+    res = {"per_set": {"12": {"v1": num, "winner": {**num, "coverage_all": float("nan")}}},
+           "pooled_v1": {"caught_rate": 0.9, "precision": 0.7},
+           "pooled_winner": {"caught_rate": None, "precision": 0.7}}  # fmt: skip
+    problems = v3_fresh.numbers_problems(res)
+    assert problems == ["12: winner's coverage_all is not a number",
+                        "pooled_winner's caught_rate is not a number"]  # fmt: skip
+
+
+def test_short_futures_and_changes_during_the_run_are_void() -> None:
+    good = {"12": _units(10), "long": _units(10), "berka": _units(200)}
+    assert v3_fresh.void_problems(good, "c", "c") == []
+    assert v3_fresh.void_problems(good, "c", "c", clean=False)
+    good["berka"][3]["futures_ok"] = False
+    assert v3_fresh.void_problems(good, "c", "c")
+
+
+def test_the_result_file_shows_two_decimals_so_a_near_miss_is_visible() -> None:
+    num = {"n_origins": 400, "n_units": 10, "coverage_all": 0.7, "coverage30": 0.6,
+           "skill_vs_walk": 0.1, "skill_vs_stays": 0.3}  # fmt: skip
+    per = {s: {"v1": num, "winner": {**num, "skill_vs_v1": 0.0099}} for s in v3_fresh.SETS}
+    al = {"shortfall_episodes": 10, "caught_on": 9, "caught": 5, "alert_episodes": 10,
+          "false_alerts": 3}  # fmt: skip
+    pool = {**al, "caught_rate": 0.9, "precision": 0.7}
+    cond = {"a": dict.fromkeys(v3_fresh.SETS, True), "b": dict.fromkeys(v3_fresh.SETS, True),
+            "c": dict.fromkeys(v3_fresh.SETS, False),
+            "d": {"caught": True, "precision": True}, "adopted": False}  # fmt: skip
+    entry = {"time": "2026-11-29T00:00:00", "code_commit": "abc1234", "prereg_commit": "def5678",
+             "counted_variants": 7, "threshold": 0.4,
+             "frozen": {"variant": "F+d", "walk_share": 0.4},
+             "fresh": {"per_set": per, "alerts_v1": dict.fromkeys(v3_fresh.SETS, al),
+                       "alerts_winner": dict.fromkeys(v3_fresh.SETS, al), "pooled_v1": pool,
+                       "pooled_winner": pool, "conditions": cond}}  # fmt: skip
+    text = v3_fresh.result_text(entry)
+    assert "+0.99" in text and "FAIL" in text and "Not adopted" in text
+    assert "precision | 70.0% (7/10)" in text and "+30.00" in text
 
 
 # --- the run: ledger first, nothing fresh before the dry run passes ---
@@ -216,7 +304,9 @@ def _fake_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_problems: lis
     monkeypatch.setattr(v3_fresh, "void_problems", lambda *a, **k: void)
     monkeypatch.setattr(v3_fresh, "berka_list_locked", lambda: True)
     monkeypatch.setattr(v3_fresh, "_code", lambda root: "abc1234")
-    result = {"per_set": {}, "conditions": {"adopted": False}}
+    pool = {"caught_rate": 0.9, "precision": 0.7}
+    result = {"per_set": {}, "pooled_v1": pool, "pooled_winner": pool,
+              "conditions": {"adopted": False}}  # fmt: skip
     monkeypatch.setattr(v3_fresh, "results", lambda pools, t: result)
     monkeypatch.setattr(v3_fresh, "result_text", lambda entry: "RESULT\n")
     seen: list[int] = []
