@@ -29,6 +29,7 @@ import plotly.io as pio
 import streamlit as st
 
 from app.navigation import menu_entries, section_links, section_of, tabs_of
+from lookahead.alerts import Episode
 from lookahead.demo import (
     FIRST_ACCOUNT,
     VISIT_ID,
@@ -1299,6 +1300,22 @@ def cached_safe_to_spend(db_path: str, version: object, account: str, key: bytes
     conn = connect_readonly(Path(db_path))
     try:
         return safe_to_spend(conn, account, "weekday", None, key)
+    finally:
+        conn.close()
+
+
+@st.cache_data(show_spinner="Checking the forecast...", max_entries=32)
+def cached_shortfall(db_path: str, version: object, account: str, key: bytes | None
+                     ) -> Episode | None:  # fmt: skip
+    """The shortfall alert the Forecast page would show (open or dismissed), worked out on an
+    in-memory copy so Home writes nothing; kept until `version` (the file's change time and the
+    buffer) changes, so a dismissal on the Forecast page shows here at once."""
+    from lookahead.db import connect_readonly
+    from lookahead.needs_a_look import shortfall_as_forecast_shows
+
+    conn = connect_readonly(Path(db_path))
+    try:
+        return shortfall_as_forecast_shows(conn, account, key)
     finally:
         conn.close()
 

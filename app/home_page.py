@@ -4,6 +4,7 @@ app/theme.py.
 """
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(
@@ -16,6 +17,7 @@ from app.theme import (  # noqa: E402
     account_setting,
     apply,
     cached_safe_to_spend,
+    cached_shortfall,
     choice_query,
     data_settings,
     demo_database,
@@ -110,6 +112,12 @@ else:
                 change = money(summary.balance_now - summary.balance_then, signed=True)
                 since_note = f"Balance change since then: {change}."
         look = needs_a_look(conn, account)
+        # the shortfall alert as the Forecast page would show it, even if that page was never
+        # opened (polish audit item 1); a dismissed one does not need a look
+        shown = cached_shortfall(str(db_path), (db_path.stat().st_mtime,
+                                 safety_buffer_now(db_path)), account, series_key)  # fmt: skip
+        look = replace(look, shortfall=shown if shown is not None and shown.status == "open"
+                       else None)  # fmt: skip
     conn.close()
 
 if facts:

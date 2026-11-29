@@ -2,17 +2,22 @@
 
 It reads the stored alert episodes only (lookahead/recurring_alerts.py for recurring payments,
 lookahead/alerts.py for a possible shortfall, lookahead/budget_alerts.py for a possible
-overspend). Nothing is detected again and no forecast is run, so Home stays quick; the
-Recurring, Forecast and Budgets pages keep the episodes up to date.
+overspend). The Recurring, Forecast and Budgets pages keep the episodes up to date.
+
+The shortfall alert is the exception (polish audit item 1): it is recorded only when the
+Forecast page looks at the forecast, so Home would miss a new one until that page is opened.
+`shortfall_as_forecast_shows` makes the Forecast page's own look on an in-memory copy of the
+database and reads the alert from the copy: the same answer, with nothing written.
 """
 
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from lookahead.alerts import Episode, active_alert
+from lookahead.alerts import Episode, active_alert, episodes, record_run
 from lookahead.budget_alerts import BudgetEpisode, open_budget_alerts
 from lookahead.budgets import month_key
+from lookahead.forecast.path import build_forecast
 from lookahead.recurring_alerts import open_alerts
 
 
@@ -54,3 +59,21 @@ def current_budget_alerts(conn: sqlite3.Connection, account: str) -> tuple[Budge
         return ()
     current = month_key(date.fromisoformat(row[0]) + timedelta(days=1))
     return tuple(e for e in open_budget_alerts(conn, account) if e.month >= current)
+
+
+def shortfall_as_forecast_shows(
+    conn: sqlite3.Connection, account: str, key: bytes | None
+) -> Episode | None:  # fmt: skip
+    """The shortfall episode the Forecast page would show now (open or dismissed; None: no
+    alert): its look at the default forecast is made on an in-memory copy, so `conn` (which may
+    be read-only) is never written."""
+    copy = sqlite3.connect(":memory:")
+    try:
+        conn.backup(copy)
+        forecast = build_forecast(copy, account, "weekday", None, key)  # the Forecast page's
+        if forecast is None:
+            return None
+        record_run(copy, account, forecast)
+        return next((e for e in episodes(copy, account) if e.closed_on is None), None)
+    finally:
+        copy.close()
