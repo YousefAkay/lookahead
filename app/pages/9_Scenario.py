@@ -351,8 +351,8 @@ with st.container(border=True, key="card-inputs"):
                                value=True, key=f"sc_flow|{flow.key or i}")  # fmt: skip
             switches.append(replace(flow, on=on))
     else:
-        st.markdown('<p class="la-note">No confirmed recurring payments yet: confirm them on the '
-                    "Recurring page to see them here.</p>", unsafe_allow_html=True)  # fmt: skip
+        st.markdown('<p class="la-note">No recurring payments found yet: they show here once the '
+                    "Recurring page finds them.</p>", unsafe_allow_html=True)  # fmt: skip
 
     st.markdown('<p class="la-note"><strong>One-off items</strong></p>', unsafe_allow_html=True)
     extras: list[dict[str, object]] = st.session_state.setdefault("sc_extras", [])

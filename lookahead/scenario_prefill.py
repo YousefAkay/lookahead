@@ -29,7 +29,7 @@ calculator, nothing here comes from the forecaster or the proposers.
 import sqlite3
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import pandas as pd
@@ -37,6 +37,7 @@ import pandas as pd
 from lookahead.flows import Flow as Typed
 from lookahead.flows import Txn, flow_types
 from lookahead.one_time import big_deposits, big_payments
+from lookahead.recurring_filter import possibly_ended_keys, weekly_card_keys
 from lookahead.recurring_store import Stored, rent_rule_of
 from lookahead.rent import RentRule
 from lookahead.resolve import load_user_decisions
@@ -45,11 +46,11 @@ from lookahead.settings import safety_buffer_cents
 from lookahead.views import transactions
 
 WINDOW_DAYS = 90
+_DECIDED = ("confirmed", "user-added")
 TOP_LEFT = 10  # the spend note also gives the average without this many biggest payments
 MIN_HISTORY_DAYS = 30  # less than this: the daily spend and income are not estimated
 MONTH_DAYS = 365.25 / 12
 ANCHOR_YEAR = 2024  # a monthly flow's anchor: only its day of the month is used
-_DECIDED = ("confirmed", "user-added")
 NOT_INCOME = ("transfer", "refund")  # flow types of money in that is not income
 # The flow-typing reason of a transfer between my own accounts at the bank (chequing and savings).
 # Not "payment to my own account": that is a bill payment to my own card or credit line, money that
@@ -62,12 +63,12 @@ COUNTED = "counted"
 SPEND_LEFT_OUT = (
     "refunded pairs",
     "rent",
-    "confirmed recurring payments",
+    "recurring payments",
     "transfers between your own accounts",
     "big one-off payments",
 )
 INCOME_LEFT_OUT = (
-    "money already in a confirmed series",
+    "money already in a recurring series",
     "transfers between your own accounts",
     "refunds",
     "refunded pairs",
@@ -154,6 +155,24 @@ def _rent_flow(conn: sqlite3.Connection, account: str, s: Stored, rule: RentRule
                 card=True, key=s.key)  # fmt: skip
 
 
+def recurring_payments(
+    series: Sequence[Stored], typed: "_Typed", last: date
+) -> tuple[list[Stored], frozenset[str]]:  # fmt: skip
+    """(the payment series left out of the daily spend, the keys of the possibly ended ones).
+    Recurring payments (money out) as the forecast treats them (polish audit item 5): every
+    series I have not rejected, detected or confirmed, is left out of the daily spend, except
+    weekly series of card purchases (everyday spending again, fix (a)); a possibly ended one
+    (fix (b)) stays out of the daily spend but is not carried on. So the calculator's daily spend
+    and the forecast's everyday spending rest on the same rows. Money in keeps its rule: only a
+    confirmed or hand-added series replaces the income estimate."""
+    posted = {typed.fingerprint[t.row_id]: t.posted_date for t in typed.txns}
+    reason_of = {typed.fingerprint[i]: f.reason for i, f in typed.flows.items()}
+    cards = weekly_card_keys(series, reason_of)
+    paying = [s for s in series if s.direction == "out" and s.status != "rejected"
+              and s.key not in cards]  # fmt: skip
+    return paying, possibly_ended_keys(series, posted, last)
+
+
 def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) -> Prefill:
     """The calculator's starting values for an account, from its stored rows and series."""
     buffer = safety_buffer_cents(conn)
@@ -167,15 +186,19 @@ def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) ->
     last, balance = date.fromisoformat(newest[0]), int(newest[1])
     missing: list[str] = []
 
-    decided = [s for s in series if s.status in _DECIDED and (s.active or rent_rule_of(s))]
+    typed = _typed(conn, account, last)
+    paying, ended = recurring_payments(series, typed, last)
+    decided = [s for s in series
+               if (s.key not in ended if s.direction == "out" and s in paying
+                   else s.direction != "out" and s.status in _DECIDED)
+               and (s.active or rent_rule_of(s))]  # fmt: skip
     # Rent comes from any series with a rent rule that I have not rejected, confirmed or not: its
     # payments are left out of the daily spend, so the rent field must carry them.
     rent_series = [s for s in series if s.status != "rejected" and s.direction == "out"
                    and rent_rule_of(s) is not None]  # fmt: skip
     rent_keys = {s.key for s in rent_series}
     rows = transactions(conn, account)
-    typed = _typed(conn, account, last)
-    w = window(rows, typed, series, last)
+    w = window(rows, typed, series, last, paying)
     own = w.own
     flows: list[Flow] = []
     own_flows: list[Flow] = []
@@ -227,18 +250,18 @@ def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) ->
         income = Flow("Income", monthly, "monthly", date(ANCHOR_YEAR, 1, day))
         income_basis = (
             f"{_count(len(pay), 'deposit')} counted over {span} days, scaled to a month; "
-            f"transfers between your own accounts, refunds, money already in a confirmed series "
+            f"transfers between your own accounts, refunds, money already in a recurring series "
             f"and {_count(left_out, 'one-off deposit')} left out."
         )
     elif not has_income_series:
         missing.append("income")
         income_basis = (
             f"No deposits counted as income in the last {span} days: transfers between your own "
-            f"accounts, refunds, money already in a confirmed series and "
+            f"accounts, refunds, money already in a recurring series and "
             f"{_count(left_out, 'one-off deposit')} left out."
         )
     else:
-        income_basis = "Your income is in a confirmed recurring series, listed below."
+        income_basis = "Your income is in a recurring series, listed below."
 
     spend = 0
     spend_basis = ""
@@ -248,7 +271,8 @@ def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) ->
         missing.append("daily spend")
         spend_basis = too_short
     else:
-        # Left out only what is counted elsewhere (2026-11-10, my decision): rent, confirmed
+        # Left out only what is counted elsewhere (2026-11-10, my decision; since 2026-11-28
+        # every recurring series the forecast leaves out, not only confirmed ones): rent,
         # recurring series and transfers between my own accounts; refunded pairs net to zero.
         # Card payments, e-Transfers to other people and withdrawals are spending.
         out = w.money_out[out_bucket == COUNTED]
@@ -260,7 +284,7 @@ def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) ->
         spend_basis = (
             f"The average day over {span} days (days with no spending count): "
             f"{_count(len(out), 'payment')} counted, card payments, e-Transfers to other "
-            "people and withdrawals included; rent, confirmed recurring payments, transfers "
+            "people and withdrawals included; rent, recurring payments, transfers "
             f"between your own accounts, refunded pairs and {_count(big, 'big one-off payment')}"
             " left out. Add a big payment back as a dated one-off money out."
         )
@@ -280,13 +304,18 @@ class Window:
     money_out: pd.DataFrame  # rows of the window with money out
     money_in: pd.DataFrame  # rows of the window with money in
     in_rent: set[str]  # paid by a series with a rent rule I have not rejected, confirmed or not
-    in_confirmed: set[str]  # in a confirmed or hand-added series, ended ones too
+    in_confirmed: set[str]  # in a confirmed or hand-added series, ended ones too (money in)
     own: set[str]  # transfers between my own accounts
     one_off: set[str]  # big one-time deposits, by the shared rule
     one_off_out: set[str]  # big one-off payments, by the same rule
+    # in a recurring payment the forecast leaves out of everyday spending (polish audit item 5)
+    in_paying: set[str] = field(default_factory=set)
 
 
-def window(rows: pd.DataFrame, typed: "_Typed", series: Sequence[Stored], last: date) -> Window:
+def window(
+    rows: pd.DataFrame, typed: "_Typed", series: Sequence[Stored], last: date,
+    paying: Sequence[Stored] = (),
+) -> Window:  # fmt: skip
     """The window ending on `last` and the sets the two estimates leave out."""
     first = rows["date"].min().date()
     since = max(first, last - timedelta(days=WINDOW_DAYS - 1))
@@ -302,6 +331,7 @@ def window(rows: pd.DataFrame, typed: "_Typed", series: Sequence[Stored], last: 
         # ended ones too: an ended one is not carried on, and its money is neither income nor
         # daily spend (2026-11-17, my decision, same as spending)
         in_confirmed={fp for s in series if s.status in _DECIDED for fp in s.evidence},
+        in_paying={fp for s in paying for fp in s.evidence},
         own=own,
         one_off=_one_off_deposits(typed, series, last, own),
         one_off_out=_one_off_payments(typed, series, last),
@@ -314,7 +344,7 @@ def spend_buckets(w: Window) -> pd.Series:
     reasons = [
         w.money_out["source"] == "netted",
         fp.isin(w.in_rent),
-        fp.isin(w.in_confirmed),
+        fp.isin(w.in_paying | w.in_confirmed),
         fp.isin(w.own),
         fp.isin(w.one_off_out),
     ]

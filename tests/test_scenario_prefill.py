@@ -80,9 +80,12 @@ def test_the_latest_balance_and_the_data_date(conn: sqlite3.Connection) -> None:
     assert (p.balance_cents, p.data_date) == (321_000, LAST)
 
 
-def test_only_confirmed_and_hand_added_series_are_used(conn: sqlite3.Connection) -> None:
+def test_recurring_payments_are_used_detected_or_confirmed(conn: sqlite3.Connection) -> None:
+    """Since 2026-11-28 (polish audit item 5), as the forecast: a detected payment series is a
+    recurring line too, not only a confirmed or hand-added one."""
     series = stored(conn)
-    assert prefill(conn, ACCOUNT, series).flows == ()  # detected only: not used
+    assert [(f.name, f.cents) for f in prefill(conn, ACCOUNT, series).flows] == [
+        ("Phone Co", -6_500)]  # detected, used  # fmt: skip
     phone = next(s for s in series if s.name == "Phone Co")
     confirm(conn, ACCOUNT, phone, LONG_AGO)
     add_series(conn, ACCOUNT, "Gym", "out", "monthly", date(2026, 1, 5), 4_000, LONG_AGO)
@@ -420,9 +423,10 @@ def test_a_confirmed_top_up_from_savings_is_not_an_income_series(tmp_path: Path)
 
 
 def test_the_daily_spend_counts_what_is_not_counted_elsewhere(tmp_path: Path) -> None:
-    """My decision of 2026-11-10: card payments outside a series, e-Transfers to other people,
-    withdrawals and the payments of a series that is only detected are spending; rent (a series
-    with a rent rule), a confirmed series and transfers between my own accounts are not."""
+    """My decision of 2026-11-10, changed on 2026-11-28 (polish audit item 5): card payments
+    outside a series, e-Transfers to other people and withdrawals are spending; rent (a series
+    with a rent rule), any recurring payment series not rejected (detected too, as the forecast
+    leaves it out) and transfers between my own accounts are not."""
     c = connect(tmp_path / "s.db")
     window(c)  # $1 on the first and on the last day of 90
     # my card, but not a series: spending ($400: below the $500 floor of a big one-off payment)
@@ -444,8 +448,7 @@ def test_the_daily_spend_counts_what_is_not_counted_elsewhere(tmp_path: Path) ->
     assert any(s.name == "Gym Club" and s.status == "detected" for s in series), series
     p = prefill(c, ACCOUNT, series)
     assert p.rent is not None
-    gym = sum(4_000 for m in range(4, 7))  # the gym payments inside the 90 days (Apr to Jun)
-    counted = 100 + 100 + 100 + 40_000 + 9_000 + 20_000 + gym
+    counted = 100 + 100 + 100 + 40_000 + 9_000 + 20_000  # the detected gym series: left out
     assert p.daily_spend_cents == round(counted / 90)
     assert "card payments, e-Transfers to other people and withdrawals included" in p.spend_basis
     c.close()
@@ -590,7 +593,7 @@ def test_the_notes_count_each_bucket_of_the_window(tmp_path: Path) -> None:
     assert p.window_days == 90
     assert spend["payments counted"] == 3  # the two $1 purchases and the e-Transfer
     assert spend["transfers between your own accounts"] == 1
-    assert spend["rent"] == spend["refunded pairs"] == spend["confirmed recurring payments"] == 0
+    assert spend["rent"] == spend["refunded pairs"] == spend["recurring payments"] == 0
     income = dict(p.income_counts)
     assert income["deposits counted"] == 1
     assert income["transfers between your own accounts"] == 1
