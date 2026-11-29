@@ -227,10 +227,20 @@ def _trim(text: str) -> str:
     return " ".join(words)
 
 
-def subject_of(rest: str) -> tuple[str | None, str | None]:
+def proper_words(raw: str) -> frozenset[str]:
+    """The words written with a capital in the question as typed, except its first word, made
+    plain: a capital marks a name ("at Metro") rather than a category word ("at the metro")."""
+    words = re.findall(r"[^\W\d_]+", raw)
+    return frozenset(plain(w) for w in words[1:] if w[:1].isupper())
+
+
+def subject_of(rest: str, proper: frozenset[str] = frozenset()) -> tuple[str | None, str | None]:
     """(category, merchant phrase) from the words after 'at / chez / on / en / ...'. A phrase that
-    is exactly a category word is that category; after 'at' or 'chez' anything else is a
-    merchant; after 'on', 'in', 'en' or 'pour' a category word anywhere wins."""
+    is exactly a category word is that category, unless it follows 'at' or 'chez' written with
+    capitals (`proper`): then it is a merchant's name, so a merchant missing from the data is
+    said to be missing instead of answered for a category (polish audit item 3). After 'at' or
+    'chez' anything else is a merchant; after 'on', 'in', 'en' or 'pour' a category word
+    anywhere wins."""
     m = re.search(r"\b(at|to|chez|from|with|au|aux|on|in|for|en|pour|sur|dans)\b (.+)$", rest)
     if not m:
         return None, None
@@ -238,6 +248,8 @@ def subject_of(rest: str) -> tuple[str | None, str | None]:
     if not phrase:
         return None, None
     if phrase in WORD_CATEGORIES:
+        if m.group(1) in ("at", "chez") and all(w in proper for w in phrase.split()):
+            return None, phrase
         return WORD_CATEGORIES[phrase], None
     if m.group(1) in ("at", "to", "chez", "from", "with"):
         return None, phrase
@@ -342,7 +354,9 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
          r"store|commerce)s?\b|\bbreak ?down\b")  # fmt: skip
 
 
-def _subject(q: str, rest: str, names: Iterable[str]) -> tuple[str | None, str | None]:
+def _subject(
+    q: str, rest: str, names: Iterable[str], raw: str = ""
+) -> tuple[str | None, str | None]:  # fmt: skip
     """(category, merchant phrase). A merchant of my data named in the question wins, with a
     category word said beside it ("groceries at Maxi")."""
     known = known_merchant_name(rest, names)
@@ -353,7 +367,8 @@ def _subject(q: str, rest: str, names: Iterable[str]) -> tuple[str | None, str |
                         if not any(w.startswith(n) for n in full.split()))  # fmt: skip
         return category_of(left), phrase
     spend = re.search(SPEND, rest)
-    category, merchant = subject_of(rest[spend.end() :] if spend else rest)
+    category, merchant = subject_of(rest[spend.end() :] if spend else rest,
+                                    proper_words(raw))  # fmt: skip
     if category is None and merchant is None:
         category = category_of(rest)
     return category, merchant
@@ -367,7 +382,7 @@ def _spending(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     if re.search(VAGUE_WORDS, q) and category_of(q) is None:
         return _ask("which_one")
     period, rest = period_of(q)
-    category, merchant = _subject(q, rest, names)
+    category, merchant = _subject(q, rest, names, raw)
     if merchant is not None and merchant in VAGUE_SUBJECTS:
         return _ask("subject")
     if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
@@ -427,7 +442,7 @@ def _list(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     if not (listing or several):
         return None
     period, rest = period_of(q)
-    category, merchant = _subject(q, rest, names)
+    category, merchant = _subject(q, rest, names, raw)
     rows = _rows(category, merchant, period)
     amount = dollars_of(raw)
     if amount is not None and re.search(r"\b(under|below|less than|moins de)\b", q):
@@ -455,7 +470,7 @@ def _count_over(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None
     if amount is None:
         return None
     period, rest = period_of(q)
-    category, merchant = _subject(q, rest, names)
+    category, merchant = _subject(q, rest, names, raw)
     rows = _rows(category, merchant, period)
     if re.search(r"\b(under|below|less than|moins de)\b", q):
         rows["max_dollars"] = amount
