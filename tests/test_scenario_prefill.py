@@ -727,6 +727,10 @@ def test_a_possibly_ended_payment_series_is_out_of_the_daily_spend_but_not_carri
     series = stored(c)
     gym = next(s for s in series if s.name and "Gym" in s.name)
     assert gym.status == "detected"
+    from lookahead.scenario_prefill import _typed, recurring_payments
+
+    paying, ended = recurring_payments(series, _typed(c, ACCOUNT, LAST), LAST)
+    assert gym.key in ended and gym in paying  # the rule this test names: possibly ended
     p = prefill(c, ACCOUNT, series)
     assert not any("Gym" in f.name for f in p.flows)  # not carried on
     assert not _fps(c, "Opos Gym Club") & _counted(c, series)  # and not daily spend either

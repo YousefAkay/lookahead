@@ -111,7 +111,7 @@ was 5. What I have to disclose:
   applied only to the LLM. I keep the rule as written, because changing it after seeing the result
   would make the test worthless; an Ask v2 needs a fixed rule and a new test set.
 - The offline parser was fitted to my development questions: 76% there (114 of 150), 43.4% on
-  the test set (33 of 76). After the test (2026-11-28), two faults a synthetic audit found were
+  the test set (33 of 76). On 2026-11-28, after the test, two faults a synthetic audit found were
   fixed in it (French "ces 3 derniers mois", and a merchant named with a capital that is also a
   category word). These numbers are from before those fixes, and it was not scored again.
 - On the development questions the LLM scored 98% (147 of 150). I flagged that as too good, since
