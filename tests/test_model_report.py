@@ -111,8 +111,8 @@ def test_the_page_without_real_results_says_run_locally(
     at = AppTest.from_file(str(PAGE), default_timeout=300).run()
     assert not at.exception, at.exception
     frames = [df.value for df in at.dataframe]
-    forecast = next(f for f in frames if "Synthetic, held out" in f.columns)
-    assert set(forecast["Synthetic, held out"]) == {"not run yet"}
+    forecast = next(f for f in frames if "Real, buffer $0" in f.columns)
+    assert "Synthetic, held out" not in forecast.columns  # the test ran: no "not run yet" column
     assert set(forecast["Real"]) == {"run locally"}
     text = "\n".join(str(m.value) for m in at.markdown)
     assert "run locally; these scripts score forecaster v1, and the saved results may be" in text
@@ -143,3 +143,23 @@ def test_the_real_column_reads_the_current_default_forecasters_folder(
     monkeypatch.delenv("LOOKAHEAD_REAL_BACKTEST", raising=False)
     assert real_dir() == REAL_DEFAULT
     assert REAL_DEFAULT.parts[-3:] == ("private", "backtest", "keeps-coming-with-own")
+
+
+@pytest.mark.slow
+def test_on_the_demo_the_page_shows_no_real_columns_no_commands_and_the_held_out_test_ran(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # fmt: skip
+    """Polish audit item 8: the held-out test ran on 2026-11-20 (the page said it had not), and
+    demo visitors are not told to run local commands."""
+    monkeypatch.setenv("LOOKAHEAD_DEMO", "1")
+    monkeypatch.setenv("LOOKAHEAD_REAL_BACKTEST", str(tmp_path / "missing"))
+    at = AppTest.from_file(str(PAGE), default_timeout=300).run()
+    assert not at.exception, at.exception
+    text = "\n".join(str(m.value) for m in (*at.markdown, *at.caption)
+                     if not str(m.value).lstrip().startswith("<style"))  # shown text only
+    assert "has not been run" not in text and "not run yet" not in text
+    assert "held_out_2026-11-20" in text and "run once on 2026-11-20" in text
+    assert "python -m" not in text and "locally" not in text
+    assert "my own account" not in text and "real account" not in text
+    for frame in (df.value for df in at.dataframe):
+        assert not any(str(c).startswith("Real") for c in frame.columns)

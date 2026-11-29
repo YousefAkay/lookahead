@@ -3,7 +3,9 @@
 Synthetic results come from saved files in docs/results (made by `python -m eval.report_data`).
 Real results are read from data/private/backtest/keeps-coming-with-own (the current default
 forecaster) at runtime when they exist; nothing real is
-written anywhere. Held-out results do not exist yet: the final test has not been run.
+written anywhere. The held-out test ran once on 2026-11-20 (forecaster v1); its results are in the
+README and docs/results/held_out_2026-11-20.md. In demo mode nothing real is looked for, so the
+real columns and the run-locally lines are not shown (polish audit item 8).
 """
 
 import sys
@@ -40,6 +42,7 @@ from eval.report_data import (  # noqa: E402
     reliability_values,
 )
 from lookahead.alerts import PROBABILITY_THRESHOLD  # noqa: E402
+from lookahead.demo_mode import is_demo  # noqa: E402
 from lookahead.ui import DISCLAIMER  # noqa: E402
 
 apply("Model report")
@@ -57,7 +60,10 @@ except ValueError as problem:  # an older saved format, for example
     real, real_problem = None, str(problem)
 
 RUN_LOCALLY = "run locally"
-NOT_RUN = "not run yet"
+HELD_OUT_NOTE = (
+    "Held-out results (the one final test of v1, 2026-11-20) are in the README and "
+    "docs/results/held_out_2026-11-20.md; they are not repeated here."
+)
 
 st.markdown(
     "<h1>Model report</h1>"
@@ -65,8 +71,10 @@ st.markdown(
     "seen.</p>"
     '<p class="la-note">Every number has its n. Synthetic and real results are never mixed. '
     "Synthetic numbers come from made-up personas: 20 for development, 10 held out for one final "
-    "test that has not been run. Real numbers are one person's account (a case study) and are "
-    "read from this computer only when they exist.</p>",
+    "test, run once on 2026-11-20 (results in the README)."
+    + ("" if is_demo() else " Real numbers are one person's account (a case study) and are "
+       "read from this computer only when they exist.")
+    + "</p>",
     unsafe_allow_html=True,
 )
 
@@ -143,14 +151,16 @@ with st.container(border=True, key="card-forecast"):
     if synthetic is None:
         st.caption("No synthetic results file: run `python -m eval.report_data`.")
     else:
-        show_table(table(list(FORECAST_LABELS), {
-            "Synthetic, development": forecast_values(synthetic["ordinary"]),
-            "Synthetic, held out": [NOT_RUN] * len(FORECAST_LABELS),
-            "Real": column(real and real["own_buffer"], "ordinary", forecast_values),
-            "Real, buffer $0": column(real and real["zero_buffer"], "ordinary", forecast_values),
-        }), whole=True)  # fmt: skip
-        st.markdown(f'<p class="la-note">{real_note}</p>'.replace("$", "&#36;"),
-                    unsafe_allow_html=True)  # fmt: skip
+        columns = {"Synthetic, development": forecast_values(synthetic["ordinary"])}
+        if not is_demo():
+            columns["Real"] = column(real and real["own_buffer"], "ordinary", forecast_values)
+            columns["Real, buffer $0"] = column(real and real["zero_buffer"], "ordinary",
+                                                forecast_values)  # fmt: skip
+        show_table(table(list(FORECAST_LABELS), columns), whole=True)
+        st.markdown(f'<p class="la-note">{HELD_OUT_NOTE}</p>', unsafe_allow_html=True)
+        if not is_demo():
+            st.markdown(f'<p class="la-note">{real_note}</p>'.replace("$", "&#36;"),
+                        unsafe_allow_html=True)  # fmt: skip
 
 # --- Alerts ---
 with st.container(border=True, key="card-alerts"):
@@ -164,12 +174,12 @@ with st.container(border=True, key="card-alerts"):
         unsafe_allow_html=True,
     )
     if synthetic is not None:
-        show_table(table(list(ALERT_LABELS), {
-            "Synthetic, development": alert_values(synthetic["alerts"]),
-            "Synthetic, held out": [NOT_RUN] * len(ALERT_LABELS),
-            "Real": column(real and real["own_buffer"], "alerts", alert_values),
-            "Real, buffer $0": column(real and real["zero_buffer"], "alerts", alert_values),
-        }), whole=True)  # fmt: skip
+        alert_columns = {"Synthetic, development": alert_values(synthetic["alerts"])}
+        if not is_demo():
+            alert_columns["Real"] = column(real and real["own_buffer"], "alerts", alert_values)
+            alert_columns["Real, buffer $0"] = column(real and real["zero_buffer"], "alerts",
+                                                      alert_values)  # fmt: skip
+        show_table(table(list(ALERT_LABELS), alert_columns), whole=True)
 
 # --- Reliability ---
 with st.container(border=True, key="card-reliability"):
@@ -182,18 +192,21 @@ with st.container(border=True, key="card-reliability"):
     )
     if synthetic is not None:
         bins = ["0-20%", "20-40%", "40-60%", "60-80%", "80-100%"]
-        show_table(table(bins, {
+        bin_columns = {
             "Synthetic, development": reliability_values(synthetic["ordinary"]),
             "Synthetic, calibrated (shelved)": reliability_values(
                 synthetic["calibrated"]["ordinary"]
             ),
-            "Real": column(real and real["own_buffer"], "ordinary", reliability_values),
-        }), whole=True)  # fmt: skip
+        }
+        if not is_demo():
+            bin_columns["Real"] = column(real and real["own_buffer"], "ordinary",
+                                         reliability_values)  # fmt: skip
+        show_table(table(bins, bin_columns), whole=True)
         st.markdown(
             '<p class="la-note">Calibrated: futures widened by a multiplier per day ahead and the '
             f"chance mapped ({synthetic['calibrated']['variant']}), fitted on 19 personas and "
-            "scored on the 20th, in turn. Shelved: on the real account it made the bands "
-            "unusably wide, so the app does not use it.</p>",
+            "scored on the 20th, in turn. Shelved: it made the bands too wide to be useful, so the "
+            "app does not use it.</p>",
             unsafe_allow_html=True,
         )
 
@@ -245,9 +258,10 @@ with st.container(border=True, key="card-threshold"):
             + "Caught goes up with the threshold because at low thresholds one alert stays on "
             "across several dips, and a dip only counts if an alert opened before it. The app "
             "rests this curve on the shelved calibration; v1's threshold (35%) was chosen on "
-            "raw chances on 2026-11-19. Real: run "
-            "<code>python -m eval.calibrate apply</code> "
-            "locally.</p>",
+            "raw chances on 2026-11-19."
+            + ("" if is_demo() else " Real: run <code>python -m eval.calibrate apply</code> "
+               "locally.")
+            + "</p>",
             unsafe_allow_html=True,
         )  # fmt: skip
 
@@ -269,12 +283,14 @@ with st.container(border=True, key="card-breakdowns"):
         st.markdown("<h3>Synthetic, by history before the date</h3>", unsafe_allow_html=True)
         show_table(pd.DataFrame(breakdown_rows(synthetic["by_history"], HISTORY_ORDER),
                                 columns=COLUMNS), whole=True)  # fmt: skip
-    st.markdown("<h3>Real, by history before the date</h3>", unsafe_allow_html=True)
-    if real is not None:
-        show_table(pd.DataFrame(breakdown_rows(real["own_buffer"]["by_history"], HISTORY_ORDER),
-                                columns=COLUMNS), whole=True)  # fmt: skip
-    else:
-        st.caption(f"{RUN_LOCALLY}: python -m eval.backtest_real")
+    if not is_demo():  # nothing real on the demo
+        st.markdown("<h3>Real, by history before the date</h3>", unsafe_allow_html=True)
+        if real is not None:
+            show_table(pd.DataFrame(breakdown_rows(real["own_buffer"]["by_history"],
+                                                   HISTORY_ORDER), columns=COLUMNS),
+                       whole=True)  # fmt: skip
+        else:
+            st.caption(f"{RUN_LOCALLY}: python -m eval.backtest_real")
 
 # --- Known limitations ---
 with st.container(border=True, key="card-limits"):
@@ -283,11 +299,12 @@ with st.container(border=True, key="card-limits"):
         "<li>The forecast does not expect tuition or other big one-time payments, and does not "
         "expect big deposits either. For students with tuition and family money the 30-day error "
         "is in the thousands of dollars.</li>"
-        "<li>On synthetic data the forecast is too optimistic; on my own account it is too "
-        "pessimistic (it predicts dips that do not happen). A fix that helps one can hurt the "
+        "<li>The forecast can be too optimistic on one kind of account and too pessimistic on "
+        "another (predicting dips that do not happen): a fix that helps one can hurt the "
         "other.</li>"
-        "<li>The 80% band covers the real balance about half the time. Widening it fixes that on "
-        "average but makes it several times wider, and very wide for calm accounts.</li>"
+        "<li>The 80% band of v1 covered the real balance well under 80% of the time (57-63% "
+        "over 30 days). v3 covers 75.9-82.2% over 30 days on a fresh test set, but on day 30 "
+        "still only 64.1% and 67.9% on the synthetic sets (348 and 336 origins).</li>"
         "<li>v1's alert threshold (35%) was chosen on development personas. The study uses 52 "
         "shortfall episodes from 8 "
         "personas; that is a small n.</li>"
@@ -295,7 +312,8 @@ with st.container(border=True, key="card-limits"):
         "independent cases is smaller than the number of origins.</li>"
         "<li>Synthetic personas were made by me, with rules I also wrote the forecaster for. "
         "Real results are one person's account.</li>"
-        "<li>The held-out test has not been run. Nothing here is a final number.</li></ul>",
+        "<li>The numbers on this page are development results. The held-out test ran once "
+        "(2026-11-20); v3's fresh-set results are in the README.</li></ul>",
         unsafe_allow_html=True,
     )
 
