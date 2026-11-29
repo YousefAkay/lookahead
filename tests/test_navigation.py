@@ -186,19 +186,24 @@ def test_needs_a_look_on_a_database_from_before_the_alert_tables(tmp_path: Path)
 
 
 @pytest.mark.slow
-def test_home_shows_needs_a_look_without_running_the_forecast(
+def test_home_shows_recorded_recurring_alerts_and_the_shortfall_the_forecast_would_show(
     isolated: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import lookahead.forecast.path as forecast_path
+    """Since polish batch 1 (item 1) Home makes the Forecast page's look on an in-memory copy, so
+    its shortfall line is the one the Forecast page would show now, recorded or not; recurring
+    alerts are still read from the record."""
+    from lookahead.db import connect_readonly
+    from lookahead.needs_a_look import shortfall_as_forecast_shows
+    from lookahead.pseudonymize import pseudonym_key
 
-    def no_forecast(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("Home must not run the forecast")
-
-    monkeypatch.setattr(forecast_path, "build_forecast", no_forecast)
     at = AppTest.from_file(str(ROUTER), default_timeout=300).run()
     assert not at.exception, at.exception
-    assert "Nothing needs a look" in text_of(at)
     account = at.selectbox[0].value
+    ro = connect_readonly(isolated / "demo.db")
+    expected = shortfall_as_forecast_shows(ro, account, pseudonym_key())
+    ro.close()
+    shows = expected is not None and expected.status == "open"
+    assert ("Possible shortfall" in text_of(at)) == shows
     conn = connect(isolated / "demo.db")
     add_alerts(conn, account)
     conn.close()
@@ -206,7 +211,6 @@ def test_home_shows_needs_a_look_without_running_the_forecast(
     assert not at.exception, at.exception
     text = text_of(at)
     assert "Needs a look" in text and "1 recurring alert open" in text
-    assert "Possible shortfall: 97%" in text
 
 
 # --- The demo click path (docs/DEMO.md), on made-up data ---
