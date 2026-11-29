@@ -54,6 +54,8 @@ from lookahead.alerts import (  # noqa: E402
     alert_message,
     dismiss,
     episodes,
+    forecast_last_day,
+    low_when,
     record_run,
     restore,
     snapshot_of,
@@ -201,17 +203,24 @@ if sim is not None:
     chance = html.escape(chance_text(sim.shortfall_probability))  # "<1%" inside HTML
     without_chance = html.escape(chance_text(sim.shortfall_probability_without))
     without = f"(without irregular deposits: {without_chance})"
+    # When: the day the middle future first goes below the buffer (a real crossing), and, when
+    # its lowest point is the forecast's last day, that it is still falling then (item 10).
+    cross = next((d for d, v in zip(sim.days, sim.p50, strict=True)
+                  if v < forecast.buffer_cents), None)  # fmt: skip
+    when = f"around <strong>{fmt_day(cross)}</strong>" if cross else "in the next 30 days"
+    falling = (f", and the middle future is still falling on {fmt_day(low_day)}, the last day "
+               "of the forecast" if low_day >= sim.days[-1] else "")  # fmt: skip
     if snapshot is not None:  # the rule alerts
         sentence = (
             f"<strong>{chance} chance</strong> your balance dips below your "
-            f"{buffer_text} buffer around <strong>{fmt_day(low_day)}</strong> {without}. {spent}"
+            f"{buffer_text} buffer {when}{falling} {without}. {spent}"
         )
         callout = callout_html("warning", "Possible shortfall", sentence, "See why →", "#alerts")
     elif below:
         sentence = (
             f"<strong>Only {chance}</strong> of simulated futures dip below "
-            f"your {buffer_text} buffer, around {fmt_day(low_day)} {without}: not enough to "
-            f"alert. {spent}"
+            f"your {buffer_text} buffer in the next {len(forecast.days)} days {without}: not "
+            f"enough to alert. {spent}"
         )
         callout = callout_html("ok", "On track", sentence, "See why →", "#evidence")
     else:
@@ -362,7 +371,8 @@ with st.container(border=True, key="card-alerts"):
                 [
                     (
                         f"{fmt_day(e.opened_on)} – {fmt_day(e.closed_on or e.last_seen_on)}",
-                        f"Low about {money(e.low_cents)} around {fmt_day(e.low_day)} · "
+                        f"Low about {money(e.low_cents)} "
+                        f"{low_when(e.low_day, forecast_last_day(e.last_seen_on))} · "
                         f"{chance_text(e.probability)} chance",
                         e.status.capitalize(),
                     )

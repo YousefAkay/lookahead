@@ -150,9 +150,11 @@ def _forecast(r: ForecastAnswer) -> str:
                 "An estimate.")  # fmt: skip
     if r.measure == "lowest":
         assert r.middle_cents is not None and r.lowest_day is not None
+        on = f"on {r.lowest_day:%b} {r.lowest_day.day}"
+        if r.lowest_day >= r.day:  # no turning point: the last day asked about (item 10)
+            on += ", the last day asked about, and still falling then"
         return (f"Your lowest balance up to {r.day:%b} {r.day.day} is forecast at about "
-                f"{dollars(r.middle_cents)}, on {r.lowest_day:%b} {r.lowest_day.day} "
-                "(the middle future). An estimate.")  # fmt: skip
+                f"{dollars(r.middle_cents)}, {on} (the middle future). An estimate.")  # fmt: skip
     assert r.chance is not None and r.below_cents is not None
     what = "your buffer of " if r.below_is_buffer else ""
     n = round(r.chance * r.futures)

@@ -27,12 +27,13 @@ import json
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from lookahead.chance import chance_text
 from lookahead.forecast.path import V1_OPTIONS, Forecast, ForecastOptions
 from lookahead.forecast.simulate import Simulation
+from lookahead.forecast.start import HORIZON_DAYS
 
 RULE_LABEL = "chosen on development data"
 # Alert when the chance of dipping below the buffer is above the threshold. Each forecaster has
@@ -159,14 +160,32 @@ def worse_after_dismissal(old: Snapshot, new: Snapshot) -> str | None:
     return None
 
 
+def low_when(low_day: date, last_day: date) -> str:
+    """When the middle future is lowest, in plain words (polish audit item 10): "around <day>"
+    for a low inside the forecast; a low on the forecast's last day is no turning point, so it
+    is said to be still falling then."""
+    if low_day >= last_day:
+        return f"on {_day(low_day)}, the last day of the forecast, and still falling"
+    return f"around {_day(low_day)}"
+
+
+def forecast_last_day(data_date: date) -> date:
+    """The last day of a forecast made from data ending on `data_date`."""
+    return data_date + timedelta(days=HORIZON_DAYS)
+
+
 def alert_message(snap: Snapshot) -> str:
     """One plain sentence, in forecast words."""
     days = snap.days_of_warning
+    last = forecast_last_day(snap.data_date)
+    when = low_when(snap.low_day, last)
+    after = "" if snap.low_day >= last else (
+        f", {days} {'day' if days == 1 else 'days'} after the data ends"
+    )  # fmt: skip
     return (
         f"Possible shortfall: {chance_text(snap.probability)} of simulated futures dip below your "
         f"{_dollars(snap.buffer_cents)} buffer, and the middle future's lowest balance is about "
-        f"{_dollars(snap.low_cents)} around {_day(snap.low_day)}, {days} "
-        f"{'day' if days == 1 else 'days'} after the data ends."
+        f"{_dollars(snap.low_cents)} {when}{after}."
     )
 
 
@@ -399,6 +418,7 @@ def _day(day: date) -> str:
 __all__ = [
     "BANDS", "DATE_SHIFT_DAYS", "MATERIAL_LOW_CENTS", "RULE_LABEL", "SAME_LOW_DAYS", "Episode",
     "RunResult", "Snapshot", "active_alert", "alert_message", "band_of", "build_evidence",
-    "dismiss", "episodes", "material_change", "record_run", "record_snapshot", "restore",
+    "dismiss", "episodes", "forecast_last_day", "low_when", "material_change", "record_run",
+    "record_snapshot", "restore",
     "should_alert", "snapshot_of", "worse_after_dismissal",
 ]  # fmt: skip

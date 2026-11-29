@@ -31,6 +31,7 @@ from app.theme import (  # noqa: E402
     status_card_html,
     top_bar,
 )
+from lookahead.alerts import forecast_last_day, low_when  # noqa: E402
 from lookahead.budget_alerts import home_line  # noqa: E402
 from lookahead.chance import chance_text  # noqa: E402
 from lookahead.db import connect_readonly  # noqa: E402
@@ -172,8 +173,8 @@ if look is not None:
             st.markdown(
                 f"Possible shortfall: {chance_text(e.probability)} of simulated futures dip below "
                 f"your "
-                f"{money(e.buffer_cents, markdown=True)} buffer, lowest around "
-                f"{fmt_date(e.low_day)} (an estimate)."
+                f"{money(e.buffer_cents, markdown=True)} buffer, lowest "
+                f"{low_when(e.low_day, forecast_last_day(e.last_seen_on))} (an estimate)."
             )
             links.append(link_button_html("See the forecast", "/Forecast", query))
         for b in look.budgets:  # a dollar sign would start maths in markdown
