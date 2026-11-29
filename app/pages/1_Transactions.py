@@ -27,6 +27,7 @@ from app.theme import (  # noqa: E402
     top_bar,
     transactions_table_html,
 )
+from lookahead import demo_mode  # noqa: E402
 from lookahead.db import connect, connect_readonly  # noqa: E402
 from lookahead.pseudonymize import PseudonymKeyError, pseudonym_key  # noqa: E402
 from lookahead.recurring_store import cache_current, ensure_current  # noqa: E402
@@ -99,7 +100,10 @@ top_bar(bar, "Transactions", status.last_date, source)
 categorized = has_categories(conn, account)
 
 # --- Title row ---
-imported = fmt_date(date.fromisoformat(status.last_import[:10]))
+# On the demo the import date is the demo's own "today", like every other date it shows (polish
+# audit item 17); the demo database is built on the real day the server starts.
+imported = fmt_date(demo_mode.today(status.last_date) if demo_mode.is_demo()
+                    else date.fromisoformat(status.last_import[:10]))  # fmt: skip
 badge = (
     tag_html("Balances check out", "confirmed")
     if status.reconciled
