@@ -159,12 +159,17 @@ class Rows(Strict):
     kinds: list[Kind] = Field(default_factory=list, max_length=5)
     min_dollars: float | None = Field(default=None, ge=0, le=MAX_DOLLARS)
     max_dollars: float | None = Field(default=None, gt=0, le=MAX_DOLLARS)
+    # A name written after "at" / "chez" that is no merchant of my data but is a category word
+    # ("at metro"): the category is shown instead, and the answer says so (polish batch 1b).
+    instead_of: Phrase | None = None
 
     @model_validator(mode="after")
     def _range(self) -> "Rows":
         if (self.min_dollars is not None and self.max_dollars is not None
                 and self.max_dollars < self.min_dollars):  # fmt: skip
             raise ValueError("max_dollars must not be below min_dollars")
+        if self.instead_of is not None and (len(self.categories) != 1 or self.merchants):
+            raise ValueError("instead_of needs exactly one category and no merchant")
         return self
 
 
@@ -480,6 +485,8 @@ def phrases(plan: Plan) -> list[str]:
     for step in plan.steps:
         if isinstance(step, Rows):
             out.extend(step.merchants)
+            if step.instead_of:
+                out.append(step.instead_of)
         elif isinstance(step, Recurring) and step.find:
             out.append(step.find)
         elif isinstance(step, WhatIf):

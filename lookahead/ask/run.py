@@ -32,7 +32,7 @@ from lookahead.ask.plan import (
     Rows,
     Top,
 )
-from lookahead.ask.words import CLARIFY, REFUSALS, plan_words
+from lookahead.ask.words import CLARIFY, REFUSALS, instead_note, plan_words
 from lookahead.views import has_categories, transactions
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -181,6 +181,10 @@ def _rows(step: Rows, ctx: Context, out: Outcome) -> RowSet:
     first, last = bounds
     span = periods.span(step.period, ctx.today, first, last)
     out.notes.extend(n for n in span.notes if n not in out.notes)
+    if step.instead_of is not None:  # a category shown for a name: say so, never silently
+        note = instead_note(step.instead_of, step.categories[0])
+        if note not in out.notes:
+            out.notes.append(note)
     df = ctx.all_rows()
     if span.empty:
         df = df.iloc[0:0]

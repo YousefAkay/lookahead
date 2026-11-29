@@ -169,6 +169,12 @@ def amount_words(a: Amount, ref: Ref = _no_ref) -> str:
     return money(a.dollars) if a.dollars is not None else f"the result of {ref(a.ref or '')}"
 
 
+def instead_note(phrase: str, category: str) -> str:
+    """Said when a name after "at" / "chez" is no merchant of my data but is a category word:
+    the answer is for the category, and never silently (polish batch 1b)."""
+    return f"No merchant called {phrase}; showing {category} instead."
+
+
 def _rows(s: Rows) -> str:
     direction = {"out": "money out", "in": "money in", "both": "money in and out"}[s.direction]
     parts = [f"Find {direction}"]
