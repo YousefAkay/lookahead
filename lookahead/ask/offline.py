@@ -357,11 +357,10 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
 
 
 def at_phrase(rest: str) -> str | None:
-    """The name written after "at" or "chez" (filler words trimmed), or None."""
-    m = re.search(r"\b(at|to|chez|from|with|au|aux|on|in|for|en|pour|sur|dans)\b (.+)$", rest)
-    if not m or m.group(1) not in ("at", "chez"):
-        return None
-    return _trim(m.group(2)) or None
+    """The name written after "at" or "chez" (filler words trimmed), or None. Searched on its own,
+    not as the leftmost preposition, so "in total at metro" and "au total chez metro" find it."""
+    m = re.search(r"\b(?:at|chez)\b (.+)$", rest)
+    return (_trim(m.group(1)) or None) if m else None
 
 
 def is_merchant(phrase: str, names: Iterable[str]) -> bool:

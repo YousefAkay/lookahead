@@ -91,6 +91,28 @@ def test_no_such_merchant_answers_for_the_category_and_says_so(
     assert NOTE in out.notes  # never a silent swap
 
 
+LATER_AT = (
+    "How much did I spend in total at metro last month?",
+    "Combien j'ai dépensé au total chez metro le mois dernier ?",
+)
+
+
+@pytest.mark.parametrize("question", LATER_AT)
+def test_at_or_chez_after_another_preposition_is_still_looked_up(
+    tmp_path: Path, question: str
+) -> None:
+    """Review N1: "in total at metro" / "au total chez metro" (another preposition first) take
+    the same two paths: the merchant when there is one, else the category with the note."""
+    shop = Context(build(tmp_path / "m.db", TRANSPORT_ROWS + METRO_STORE), ACCOUNT, TODAY)
+    rows = plan_for(question, shop)["steps"][0]
+    assert rows["merchants"] == ["metro"] and "categories" not in rows
+    none = Context(build(tmp_path / "c.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, none)
+    assert data["steps"][0]["categories"] == ["Transport"]
+    assert data["steps"][0]["instead_of"] == "metro"
+    assert NOTE in run(parse(data), none).notes
+
+
 def test_a_typo_of_a_merchant_is_not_taken_for_it(tmp_path: Path) -> None:
     """Only same name, same letters or whole words of a name count: "metro" is not "Metra" (a
     close spelling), so the category answers, with the note."""

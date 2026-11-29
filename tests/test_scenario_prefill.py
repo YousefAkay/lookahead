@@ -285,6 +285,7 @@ def test_transfers_between_my_accounts_change_neither_income_nor_spending(
     a, b = prefill(plain, ACCOUNT, stored(plain)), prefill(moved, ACCOUNT, stored(moved))
     assert a.income is not None and b.income is not None
     assert (b.income.cents, b.window_spend_cents) == (a.income.cents, a.window_spend_cents)
+    assert b.daily_spend_cents == a.daily_spend_cents  # the field shown (polish batch 1b)
     plain.close()
     moved.close()
 

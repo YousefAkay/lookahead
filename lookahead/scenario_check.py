@@ -140,6 +140,7 @@ def report(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) -> 
         "Daily spend on the page: the Forecast page's everyday spending (weekday average, 8 "
         "weeks).",
         f"Window figure divided by the page's daily spend: {ratio}.",
+        "(The check's forecast uses no pseudonym key; the page uses yours if set.)",
         "",
         f"Window: {w.days} days. Money-out rows in the window: {len(out)}.",
         "",

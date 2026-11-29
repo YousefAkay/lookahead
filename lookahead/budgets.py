@@ -550,11 +550,11 @@ def on_budget(forecast: Forecast, month: BudgetMonth, now: Forecast | None = Non
     window = replace(inputs, start=replace(inputs.start, last_day=last))
     horizon = (last - inputs.start.first_day).days + 1
     cuts = on_budget_cuts(month, horizon, inputs.futures)
-    now = run(window, keep_paths=True)
+    as_now = run(window, keep_paths=True)
     after = run(window, keep_paths=True, future_cuts=cuts)
-    never_lower = all(b >= a for p, q in zip(now.paths, after.paths, strict=True)
+    never_lower = all(b >= a for p, q in zip(as_now.paths, after.paths, strict=True)
                       for a, b in zip(p, q, strict=True))  # fmt: skip
-    return OnBudget(min(now.p50), min(after.p50), now.shortfall_probability,
+    return OnBudget(min(as_now.p50), min(after.p50), as_now.shortfall_probability,
                     after.shortfall_probability, never_lower, inputs.futures)  # fmt: skip
 
 

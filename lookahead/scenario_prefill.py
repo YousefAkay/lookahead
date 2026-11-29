@@ -16,7 +16,8 @@
 - The daily spend: the Forecast page's own everyday spending a day (polish batch 1b,
   2026-11-28, my decision): the weekday average over the last 8 weeks, added up over the
   forecast's days and divided by their number (`everyday_spend_per_day`), so both pages show the
-  same number on the same account. Bank fees are not in it (the forecast keeps them apart).
+  same number on the same account (its default estimate). Under v3 the repeating bank fees are
+  kept apart; other fees are part of it, as in the forecast.
 - The window figure (`window_spend_cents`): the average day of the last WINDOW_DAYS (total over
   the days, days with no spending included) of all money out except what is counted elsewhere:
   rent (a series with a rent rule), the recurring payment series the forecast leaves out of
@@ -303,7 +304,9 @@ def prefill(
             "The Forecast page's everyday spending: the average spent on each weekday over the "
             f"last 8 weeks, added up over the next {len(forecast.days)} days and divided by "
             "them. Rent, recurring payments, transfers between your own accounts and big "
-            "one-time rows are left out, as in the forecast; bank fees are not in it either. "
+            "one-time rows are left out, as in the forecast; repeating bank fees are kept apart, "
+            "other "
+            "fees are part of it. "
             "Add a big payment back as a dated one-off money out."
         )
     income_counts = _tally(in_bucket, ("deposits counted", *INCOME_LEFT_OUT))
