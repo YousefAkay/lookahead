@@ -111,7 +111,9 @@ was 5. What I have to disclose:
   applied only to the LLM. I keep the rule as written, because changing it after seeing the result
   would make the test worthless; an Ask v2 needs a fixed rule and a new test set.
 - The offline parser was fitted to my development questions: 76% there (114 of 150), 43.4% on
-  the test set (33 of 76).
+  the test set (33 of 76). After the test (2026-11-28), two faults a synthetic audit found were
+  fixed in it (French "ces 3 derniers mois", and a merchant named with a capital that is also a
+  category word). These numbers are from before those fixes, and it was not scored again.
 - On the development questions the LLM scored 98% (147 of 150). I flagged that as too good, since
   its instructions were written from its own misses on those questions. The test set measured
   93.4% (71 of 76).
@@ -142,7 +144,7 @@ All runs, including the void ones, are in [DECISIONS.md](DECISIONS.md) and
   1990s), split into development and held-out accounts. Source: the PKDD'99 Discovery Challenge
   financial dataset, prepared by Petr Berka and Marta Sochorova. The data is not included here (only
   the account-id split lists in `docs/`); download it yourself.
-- **The held-out test ran once (2026-11-19).** The forecaster (v1) was final, and the rules for the test
+- **The held-out test ran once (2026-11-20).** The forecaster (v1) was final, and the rules for the test
   were committed before anything held out was opened
   ([protocol](docs/specs/2026-11-19-held-out-test-protocol.md)). One command first reran the
   development data and had to reproduce the development report exactly. Only then did it score the
