@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from lookahead.alerts import (
+    PROBABILITY_THRESHOLD,
     Episode,
     RunResult,
     Snapshot,
@@ -243,7 +244,8 @@ def precompute(
     if _is_private_db(conn) and not is_private_path(out_path):
         raise ValueError("steps of a private database are saved in data/private/ only")
     settings = {"futures": futures, "method": method, "format": STEP_FORMAT,
-                "logic": REPLAY_VERSION, "forecaster": forecaster_settings()}  # fmt: skip
+                "logic": REPLAY_VERSION, "forecaster": forecaster_settings(),
+                "alert_threshold": PROBABILITY_THRESHOLD}  # fmt: skip
     meta_path = out_path.with_suffix(".meta.json")
     if meta_path.exists():
         saved = json.loads(meta_path.read_text(encoding="utf-8"))

@@ -332,3 +332,26 @@ def test_a_changed_forecaster_default_refuses_to_continue_saved_snapshots(
     monkeypatch.setattr(path, "DEFAULT_OPTIONS", replace(path.DEFAULT_OPTIONS, recurring_fix=None))
     with pytest.raises(ValueError, match=r"different settings.*recurring_fix"):
         precompute(conn, PID, DAYS[:2], out, futures=FUTURES)
+
+
+def test_the_meta_file_records_the_alert_threshold_and_a_change_refuses_to_continue(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # fmt: skip
+    """Polish audit item 9: a change to the alert threshold alone is caught too."""
+    from lookahead import alerts, timemachine
+
+    out = tmp_path / "snap.jsonl"
+    precompute(conn, PID, DAYS[:1], out, futures=FUTURES)
+    meta = json.loads(out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta["alert_threshold"] == alerts.PROBABILITY_THRESHOLD == 0.40
+    monkeypatch.setattr(timemachine, "PROBABILITY_THRESHOLD", 0.35)
+    with pytest.raises(ValueError, match=r"different settings.*alert_threshold"):
+        precompute(conn, PID, DAYS[:2], out, futures=FUTURES)
+
+
+def test_the_page_tag_names_the_current_rule() -> None:
+    from lookahead.alerts import THRESHOLD_CHOSEN
+
+    page = (Path(__file__).resolve().parents[1] / "app" / "pages" / "6_Time_machine.py").read_text()
+    assert THRESHOLD_CHOSEN == "2026-11-28"
+    assert "2026-11-19" not in page and "THRESHOLD_CHOSEN" in page

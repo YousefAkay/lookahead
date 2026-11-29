@@ -41,7 +41,7 @@ from eval.report_data import (  # noqa: E402
     real_summary,
     reliability_values,
 )
-from lookahead.alerts import PROBABILITY_THRESHOLD  # noqa: E402
+from lookahead.alerts import PROBABILITY_THRESHOLD, THRESHOLD_CHOSEN  # noqa: E402
 from lookahead.demo_mode import is_demo  # noqa: E402
 from lookahead.ui import DISCLAIMER  # noqa: E402
 
@@ -166,7 +166,7 @@ with st.container(border=True, key="card-forecast"):
 with st.container(border=True, key="card-alerts"):
     st.markdown(
         '<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">'
-        f"<h2>Shortfall alerts</h2>{tag_html('rule chosen 2026-11-28', 'neutral')}</div>"
+        f"<h2>Shortfall alerts</h2>{tag_html(f'rule chosen {THRESHOLD_CHOSEN}', 'neutral')}</div>"
         f'<p class="la-note">The rule the app uses today: alert when more than '
         f"{PROBABILITY_THRESHOLD:.0%} of futures dip below the buffer, or the middle future's "
         "lowest balance does (v3's threshold; v1's was 35%, and the results below are v1's at "

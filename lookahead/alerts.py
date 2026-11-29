@@ -41,6 +41,7 @@ RULE_LABEL = "chosen on development data"
 V1_THRESHOLD = 0.35
 V3_THRESHOLD = 0.40
 PROBABILITY_THRESHOLD = V3_THRESHOLD
+THRESHOLD_CHOSEN = "2026-11-28"  # when the threshold the app uses was chosen (v3, 02a3ee5)
 BANDS = (0.20, 0.50, 0.80)  # a probability crossing one of these is a material change
 MATERIAL_LOW_CENTS = 10_000  # the low moving by this much (a $100 step) is a material change
 DATE_SHIFT_DAYS = 3  # the low coming this many days earlier or later is a material change
