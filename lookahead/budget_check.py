@@ -19,6 +19,7 @@ from lookahead.budget_alerts import budget_episodes, open_budget_alerts, should_
 from lookahead.budgets import (
     BUDGETABLE,
     CategoryRow,
+    as_now_forecast,
     budget_forecast,
     budget_month,
     category_rows,
@@ -116,7 +117,7 @@ def report(conn: sqlite3.Connection, account: str, today: date | None = None) ->
         *correction_lines(conn, account, rows, forecast.start.first_day.replace(day=1)),
     ]
     if month.paces:
-        result = on_budget(forecast, month)
+        result = on_budget(forecast, month, as_now_forecast(conn, account, forecast))
         lines += [
             "On budget, the balance is at or above as-now in every future on every day: "
             f"{yes_no(result.never_lower)}",

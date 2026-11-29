@@ -18,6 +18,7 @@ from lookahead.budgets import (
     CategoryRow,
     Proposal,
     addable,
+    as_now_forecast,
     budget_forecast,
     budget_month,
     category_rows,
@@ -37,13 +38,14 @@ from lookahead.budgets import (
 )
 from lookahead.corrections import correct_row
 from lookahead.db import connect
-from lookahead.forecast.path import V1_OPTIONS
+from lookahead.forecast.path import V1_OPTIONS, build_forecast
 from lookahead.forecast.simulate import BLOCK, SpendingCut, pool_week_starts, run, week_draws
 from lookahead.ingest.scotiabank import parse_export
 from lookahead.ingest.store import store_exports
 
 SYNTHETIC = Path(__file__).resolve().parents[1] / "data" / "synthetic"
 FUTURES = 80
+ROOT = Path(__file__).resolve().parents[1]
 ALL_DEFAULTS = {c: 10_000 for c in DEFAULT_CATEGORIES}
 
 
@@ -386,6 +388,43 @@ def test_as_things_are_now_matches_the_forecast_page(conn: sqlite3.Connection) -
     result = on_budget(f, month)
     assert result.low_now_cents == min(page.simulation.p50)
     assert result.chance_now == page.simulation.shortfall_probability
+
+
+@pytest.mark.parametrize("account", ["synthetic-A", "synthetic-C"])
+def test_in_a_31_day_month_as_things_are_now_is_the_forecast_pages_own_forecast(
+    tmp_path: Path, account: str
+) -> None:
+    """Polish batch 1b. Seen from August 1 (data through July 31) the budgets need 31 forecast
+    days, and under v3 the 31-day forecast's walk futures come from 31-day windows: on
+    synthetic-A its middle future's lowest balance over the first 30 days is not the Forecast
+    page's. "As things are now" is now taken from the Forecast page's own 30-day forecast, to the
+    cent, and staying on budget is still never lower on those same futures."""
+    c = connect(tmp_path / "v3.db")
+    export = ROOT / "data" / "synthetic" / f"persona_{account[-1]}.csv"
+    store_exports(c, account, [(export.name, parse_export(export))], datetime(2026, 10, 1))
+    as_of, futures = date(2026, 7, 31), 100
+    f = budget_forecast(c, account, None, as_of, futures=futures)
+    assert f is not None and len(f.days) == 31 and f.inputs is not None
+    page = build_forecast(c, account, "weekday", as_of, None, futures=futures)
+    assert page is not None and page.simulation is not None and len(page.days) == 30
+    now = as_now_forecast(c, account, f, None, as_of, futures)
+    assert now.simulation == page.simulation  # the very forecast the Forecast page shows
+    month = budget_month(f, category_rows(c, account, as_of), {k: 500 for k in DEFAULT_CATEGORIES})
+    result = on_budget(f, month, now)
+    assert result.low_now_cents == min(page.simulation.p50)
+    assert result.chance_now == page.simulation.shortfall_probability
+    assert result.never_lower and result.low_on_budget_cents >= result.low_now_cents
+    if account == "synthetic-A":  # the case that was wrong: the old way gave another number
+        old = on_budget(f, month)
+        assert old.low_now_cents != min(page.simulation.p50)
+    c.close()
+
+
+def test_a_30_day_budget_forecast_is_its_own_as_now(conn: sqlite3.Connection) -> None:
+    f, month = month_of(conn, "synthetic-A", date(2026, 8, 20))
+    assert len(f.days) == 30
+    assert as_now_forecast(conn, "synthetic-A", f) is f
+    assert on_budget(f, month, f) == on_budget(f, month)
 
 
 def test_a_generous_budget_changes_nothing(conn: sqlite3.Connection) -> None:

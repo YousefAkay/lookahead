@@ -366,6 +366,26 @@ def budget_forecast(
                           horizon_days=max(HORIZON_DAYS, need), **extra)  # fmt: skip
 
 
+def as_now_forecast(
+    conn: sqlite3.Connection, account: str, forecast: Forecast, key: bytes | None = None,
+    as_of: date | None = None, futures: int | None = None, options: ForecastOptions | None = None,
+) -> Forecast:  # fmt: skip
+    """The Forecast page's own forecast, for the what-if's "as things are now" (polish batch 1b).
+    In a 31-day month seen from its 1st the budget forecast runs 31 days, and its walk futures
+    (v3) come from 31-day windows, so its first 30 days are not the Forecast page's; then the
+    usual 30-day forecast is built (same rows, key, date, futures and options). Otherwise the
+    budget forecast is that forecast already and is returned as it is."""
+    if len(forecast.days) <= HORIZON_DAYS:
+        return forecast
+    extra: dict[str, object] = {} if futures is None else {"futures": futures}
+    if options is not None:
+        extra["options"] = options
+    page = build_forecast(conn, account, "weekday", as_of, key, **extra)  # type: ignore[arg-type]
+    if page is None or page.start.first_day != forecast.start.first_day:
+        raise ValueError("the Forecast page's forecast does not start on the budget forecast's day")
+    return page
+
+
 def days_left(forecast: Forecast) -> int:
     """Forecast days from the first one through the month's last day."""
     first = forecast.start.first_day
@@ -513,12 +533,19 @@ def on_budget_cuts(month: BudgetMonth, horizon: int, futures: int) -> list[list[
     return cuts
 
 
-def on_budget(forecast: Forecast, month: BudgetMonth) -> OnBudget:
-    """The what-if on the forecast's own futures, draw for draw (the same week draws, payment
-    dates and deposits), over the first 30 forecast days."""
-    inputs = forecast.inputs
-    if inputs is None:
+def on_budget(forecast: Forecast, month: BudgetMonth, now: Forecast | None = None) -> OnBudget:
+    """The what-if over the first 30 forecast days, draw for draw (the same week draws, payment
+    dates and deposits). "As things are now" is the Forecast page's own forecast `now` (from
+    `as_now_forecast`; polish batch 1b), so its lowest balance and chance are the ones that page
+    shows; staying on budget applies the cuts to those same futures. Without `now`, the budget
+    forecast's own futures are used (the same thing when it runs 30 days)."""
+    base = forecast if now is None else now
+    inputs = base.inputs
+    if inputs is None or forecast.inputs is None:
         raise ValueError("this forecast has no simulated futures")
+    if now is not None and (now.start.first_day != forecast.start.first_day
+                            or inputs.futures != forecast.inputs.futures):  # fmt: skip
+        raise ValueError("`now` must start on the same day with as many futures")
     last = min(inputs.start.last_day, inputs.start.first_day + timedelta(days=HORIZON_DAYS - 1))
     window = replace(inputs, start=replace(inputs.start, last_day=last))
     horizon = (last - inputs.start.first_day).days + 1

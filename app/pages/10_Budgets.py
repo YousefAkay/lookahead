@@ -51,6 +51,7 @@ from lookahead.budgets import (  # noqa: E402
     SERIES_NOTE,
     STALE_NOTE,
     addable,
+    as_now_forecast,
     budget_forecast,
     budget_month,
     category_rows,
@@ -436,7 +437,8 @@ if available:
 
 # --- Staying on budget: the what-if ---
 if month.paces:
-    result = on_budget(forecast, month)
+    # as things are now = the Forecast page's own forecast (31-day months: built apart)
+    result = on_budget(forecast, month, as_now_forecast(conn, account, forecast, stored_key))
     with st.container(border=True, key="card-onbudget"):
         st.markdown(
             '<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">'
