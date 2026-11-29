@@ -1,6 +1,8 @@
-"""A counts-only check of the Scenario page's daily spend (and income), for my real database.
+"""A counts-only check of the Scenario page's income and of the 90-day window figure for daily
+spend, for my real database. Since polish batch 1b (2026-11-28) the page's daily spend is the
+Forecast page's everyday spending; the window figure is printed beside it as a ratio only.
 
-It sorts every row of the page's window exactly as `lookahead.scenario_prefill` does (the same
+It sorts every row of the window exactly as `lookahead.scenario_prefill` does (the same
 `window`, `spend_buckets` and `income_buckets`) and prints row counts and percent shares only:
 no amounts, merchant text, dates or account names. Labels come from fixed lists in the code
 (flow types, flow-typing reasons, prediction sources); anything else prints as "other".
@@ -132,7 +134,13 @@ def report(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) -> 
 
     out = w.money_out.assign(bucket=spend_buckets(w))
     out_money = -out["amount_cents"]
+    ratio = (f"{base.window_spend_cents / base.daily_spend_cents:.2f}" if base.daily_spend_cents
+             else "no daily spend")  # fmt: skip
     lines = [
+        "Daily spend on the page: the Forecast page's everyday spending (weekday average, 8 "
+        "weeks).",
+        f"Window figure divided by the page's daily spend: {ratio}.",
+        "",
         f"Window: {w.days} days. Money-out rows in the window: {len(out)}.",
         "",
         *table("What the spend rule did with them", out["bucket"], out_money, "money out"),

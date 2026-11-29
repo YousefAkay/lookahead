@@ -37,6 +37,8 @@ def test_it_prints_counts_and_shares_only(db: Path, capsys: pytest.CaptureFixtur
     assert main(["--db", str(db)]) == 0
     out = capsys.readouterr().out
     assert "What the spend rule did with them" in out
+    assert "Daily spend on the page: the Forecast page's everyday spending" in out
+    assert "Window figure divided by the page's daily spend: " in out
     assert "transfers between your own accounts" in out
     assert "card purchase" in out and "outgoing e-Transfer" in out
     for secret in ("Bakery", "Jane", "Acme", "1234", "123.45", "12345", "7777", "$",

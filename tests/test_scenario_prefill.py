@@ -9,6 +9,7 @@ import pytest
 
 from lookahead.calendar_rules import monthly_date, shift_to_business_day
 from lookahead.db import connect
+from lookahead.forecast.path import build_forecast, everyday_spend_per_day
 from lookahead.recurring_store import add_series, confirm, refresh, set_rent_rule
 from lookahead.rent import RentRule
 from lookahead.resolve import mark_own_account
@@ -73,6 +74,13 @@ def conn(tmp_path: Path) -> sqlite3.Connection:
 
 def stored(c: sqlite3.Connection) -> list:  # type: ignore[type-arg]
     return refresh(c, ACCOUNT)
+
+
+def forecast_figure(c: sqlite3.Connection) -> int:
+    """The Forecast page's everyday spending a day for the test account (its default estimate)."""
+    forecast = build_forecast(c, ACCOUNT, "weekday", None, None, futures=0)
+    assert forecast is not None
+    return everyday_spend_per_day(forecast)
 
 
 def test_the_latest_balance_and_the_data_date(conn: sqlite3.Connection) -> None:
@@ -147,7 +155,7 @@ def test_the_daily_spend_leaves_out_own_account_transfers_netted_pairs_and_money
     insert(c, days_back(4), -400_000, "Opos Big", flow="everyday", source="netted")
     insert(c, days_back(5), 300_000, "Payroll Dep ", kind="deposit", flow="income")
     p = prefill(c, ACCOUNT, refresh(c, ACCOUNT))
-    assert p.daily_spend_cents == 1_000
+    assert p.window_spend_cents == 1_000
     c.close()
 
 
@@ -155,8 +163,10 @@ def test_with_little_history_the_spend_and_income_stay_at_zero_and_say_so(tmp_pa
     c = connect(tmp_path / "s.db")
     insert(c, LAST, -1_000, "Opos Shop", flow="everyday", balance=5_000)
     p = prefill(c, ACCOUNT, refresh(c, ACCOUNT))
-    assert (p.daily_spend_cents, p.income) == (0, None)
-    assert {"daily spend", "income"} <= set(p.missing)
+    assert (p.window_spend_cents, p.income) == (0, None)
+    assert "income" in p.missing
+    # the daily spend is the Forecast page's figure, which it shows with little history too
+    assert "daily spend" not in p.missing and p.daily_spend_cents == forecast_figure(c)
     c.close()
 
 
@@ -198,9 +208,10 @@ def test_transfers_between_my_own_accounts_are_neither_income_nor_spending(
     p = prefill(c, ACCOUNT, refresh(c, ACCOUNT))
     assert p.income is not None
     assert p.income.cents == round(90_000 * (365.25 / 12) / 90)  # the pay only
-    assert p.daily_spend_cents == round(200 / 90)  # the transfer out is not spending
+    assert p.window_spend_cents == round(200 / 90)  # the transfer out is not spending
     assert "1 deposit counted over 90 days" in p.income_basis
     assert "own accounts" in p.income_basis and "own accounts" in p.spend_basis
+    assert p.daily_spend_cents == forecast_figure(c)
     c.close()
 
 
@@ -235,8 +246,8 @@ def test_the_daily_spend_is_the_average_day_not_the_median(tmp_path: Path) -> No
     for k, back in enumerate((0, 10, 20, 30, 40, 50, 60, 70, 80, 89)):
         insert(c, days_back(back), -9_000, f"Opos Shop{k}", flow="everyday")
     p = prefill(c, ACCOUNT, refresh(c, ACCOUNT))
-    assert p.daily_spend_cents == 1_000
-    assert "average day over 90 days" in p.spend_basis and "10 payments" in p.spend_basis
+    assert p.window_spend_cents == 1_000
+    assert "weekday over the last 8 weeks" in p.spend_basis
     c.close()
 
 
@@ -273,7 +284,7 @@ def test_transfers_between_my_accounts_change_neither_income_nor_spending(
     history(moved, with_transfers=True)
     a, b = prefill(plain, ACCOUNT, stored(plain)), prefill(moved, ACCOUNT, stored(moved))
     assert a.income is not None and b.income is not None
-    assert (b.income.cents, b.daily_spend_cents) == (a.income.cents, a.daily_spend_cents)
+    assert (b.income.cents, b.window_spend_cents) == (a.income.cents, a.window_spend_cents)
     plain.close()
     moved.close()
 
@@ -345,7 +356,7 @@ def test_the_notes_are_never_blank(tmp_path: Path) -> None:
     short = connect(tmp_path / "short.db")
     insert(short, LAST, -1_000, "Opos Shop", flow="everyday", balance=5_000)
     q = prefill(short, ACCOUNT, refresh(short, ACCOUNT))
-    assert "not estimated" in q.income_basis and "not estimated" in q.spend_basis
+    assert "not estimated" in q.income_basis and "Forecast page" in q.spend_basis
     c.close()
     short.close()
 
@@ -449,8 +460,8 @@ def test_the_daily_spend_counts_what_is_not_counted_elsewhere(tmp_path: Path) ->
     p = prefill(c, ACCOUNT, series)
     assert p.rent is not None
     counted = 100 + 100 + 100 + 40_000 + 9_000 + 20_000  # the detected gym series: left out
-    assert p.daily_spend_cents == round(counted / 90)
-    assert "card payments, e-Transfers to other people and withdrawals included" in p.spend_basis
+    assert p.window_spend_cents == round(counted / 90)
+    assert "Rent, recurring payments, transfers between your own accounts" in p.spend_basis
     c.close()
 
 
@@ -478,7 +489,7 @@ def test_rent_with_a_rule_on_a_series_not_yet_confirmed_is_in_the_rent_field(
     assert next(s for s in series if s.key == rent.key).status == "detected"
     p = prefill(c, ACCOUNT, series)
     assert p.rent is not None and p.rent.cents == -90_000
-    assert p.daily_spend_cents == round(200 / 90)  # the two $1 purchases only
+    assert p.window_spend_cents == round(200 / 90)  # the two $1 purchases only
     c.close()
 
 
@@ -498,7 +509,7 @@ def test_confirmed_series_are_left_out_of_the_daily_spend_even_once_ended(tmp_pa
     assert stream.status == "confirmed" and not stream.active
     p = prefill(c, ACCOUNT, series)
     assert [f.cents for f in p.flows] == [-4_000]  # the gym is listed, the ended plan is not
-    assert p.daily_spend_cents == round(200 / 90)  # neither series is daily spend
+    assert p.window_spend_cents == round(200 / 90)  # neither series is daily spend
     c.close()
 
 
@@ -535,7 +546,7 @@ def test_an_ended_rent_series_is_dropped_when_another_rent_series_is_active(
     p = prefill(c, ACCOUNT, series)
     assert p.rent is not None and (p.rent.cents, p.rent.key) == (-120_000, new_key)
     assert all(f.key != old_key for f in p.flows)
-    assert p.daily_spend_cents == round(200 / 90)  # the two $1 purchases only
+    assert p.window_spend_cents == round(200 / 90)  # the two $1 purchases only
     c.close()
 
 
@@ -614,9 +625,9 @@ def test_a_big_one_off_payment_is_left_out_of_the_daily_spend_and_counted_in_the
            flow="recurring_outflow")  # fmt: skip
     p = prefill(c, ACCOUNT, stored(c))
     small = 2 * 100 + len(range(2, 80, 3)) * 2_500
-    assert p.daily_spend_cents == round(small / 90)
+    assert p.window_spend_cents == round(small / 90)
     assert dict(p.spend_counts)["big one-off payments"] == 1
-    assert "big one-off payment" in p.spend_basis
+    assert "big one-time rows" in p.spend_basis
     c.close()
 
 
@@ -637,7 +648,7 @@ def test_the_spend_note_gives_the_average_without_the_10_biggest_payments(tmp_pa
     for k in range(1, 11):  # 10 purchases of $300, under the big one-off floor
         insert(c, days_back(5 * k), -30_000, "Opos Store", flow="everyday")
     p = prefill(c, ACCOUNT, stored(c))
-    assert p.daily_spend_cents == round((200 + 26 * 2_500 + 10 * 30_000) / 90)
+    assert p.window_spend_cents == round((200 + 26 * 2_500 + 10 * 30_000) / 90)
     assert p.spend_without_largest_cents == round((200 + 26 * 2_500) / 90)
     c.close()
 
@@ -767,3 +778,21 @@ def test_a_confirmed_weekly_card_series_stays_a_recurring_line(tmp_path: Path) -
     p = prefill(c, ACCOUNT, series)
     assert any("Coffee" in f.name for f in p.flows)
     assert not _fps(c, "Opos Coffee Spot") & _counted(c, series)
+
+
+def test_the_daily_spend_is_the_forecasts_everyday_spending_not_the_window_average(
+    tmp_path: Path,
+) -> None:
+    """Polish batch 1b: the field is the Forecast page's figure (weekday average over 8 weeks),
+    even when the 90-day window says otherwise. Made up: $50 a day for the oldest 30 days of the
+    window and $10 a day for the newest 60 (the last 8 weeks are inside them): the window
+    averages about $23, the forecast's last 8 weeks say $10."""
+    c = connect(tmp_path / "s.db")
+    for k in range(90):
+        insert(c, days_back(k), -1_000 if k < 60 else -5_000, f"Opos Shop{k}", flow="everyday")
+    insert(c, days_back(0), -1, "Opos End", flow="everyday", balance=100_000)
+    p = prefill(c, ACCOUNT, stored(c))
+    assert p.window_spend_cents == round((60 * 1_000 + 30 * 5_000 + 1) / 90)
+    assert p.daily_spend_cents == forecast_figure(c)
+    assert abs(p.daily_spend_cents - 1_000) <= 1  # the last 8 weeks only
+    c.close()

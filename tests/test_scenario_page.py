@@ -123,7 +123,7 @@ def test_top_ups_raise_the_headline_and_the_timing_choice_shows_a_day() -> None:
 
 def test_the_estimates_say_what_they_are_based_on() -> None:
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
-    assert "The average day over" in text_of(at)
+    assert "everyday spending: the average spent on each weekday" in text_of(at)
 
 
 # --- Scenario v2 (spec docs/specs/2026-11-10-scenario-v2.md) ---
@@ -194,7 +194,7 @@ def test_both_basis_notes_are_shown() -> None:
     """Definition of done 7, on the page."""
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
     text = text_of(at)
-    assert "The average day over" in text
+    assert "everyday spending: the average spent on each weekday" in text
     assert "deposit" in text  # the income note, whatever it found
 
 
@@ -203,7 +203,7 @@ def test_both_notes_show_their_counts_one_per_labelled_line() -> None:
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
     text = text_of(at)
     for line in ("How the daily spend was estimated", "How the income was estimated",
-                 "Days in the window: ", "Payments counted: ", "Deposits counted: ",
+                 "Days in the window: ", "Deposits counted: ",
                  "Left out, transfers between your own accounts: ",
                  "Left out, one-off deposits (big lump sums): "):  # fmt: skip
         assert line in text, line
@@ -367,9 +367,14 @@ def test_switching_to_my_data_refills_every_prefilled_field(isolated: Path) -> N
     assert again == expected
 
 
-def test_the_spend_note_shows_the_average_without_the_10_biggest() -> None:
+def test_the_spend_note_no_longer_counts_the_90_day_window() -> None:
+    """Polish batch 1b: the daily spend is the Forecast page's figure, so the 90-day window's
+    counts and its average without the 10 biggest are no longer under it (the income note keeps
+    its counts)."""
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
-    assert "Without the 10 biggest payments counted: $" in text_of(at)
+    text = text_of(at)
+    assert "Without the 10 biggest payments counted" not in text
+    assert "Payments counted: " not in text and "Deposits counted: " in text
 
 
 def test_how_we_got_here_shows_for_both_lines_with_90_days_of_spend() -> None:

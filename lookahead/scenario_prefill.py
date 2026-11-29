@@ -13,11 +13,17 @@
   and big one-off deposits (the
   shared one-time money rule, `lookahead.one_time`: the deposits the forecaster sets aside). Its
   usual day is kept for the "arrives on a set day" choice.
-- The daily spend: the average day of the last WINDOW_DAYS (total over the days, days with no
-  spending included) of all money out except what is counted elsewhere: rent (a series with a
-  rent rule), the recurring payment series the forecast leaves out of everyday spending
-  (detected or confirmed, since 2026-11-28), transfers between my own accounts, and netted pairs.
-  Card payments, e-Transfers to other people and withdrawals count (2026-11-10).
+- The daily spend: the Forecast page's own everyday spending a day (polish batch 1b,
+  2026-11-28, my decision): the weekday average over the last 8 weeks, added up over the
+  forecast's days and divided by their number (`everyday_spend_per_day`), so both pages show the
+  same number on the same account. Bank fees are not in it (the forecast keeps them apart).
+- The window figure (`window_spend_cents`): the average day of the last WINDOW_DAYS (total over
+  the days, days with no spending included) of all money out except what is counted elsewhere:
+  rent (a series with a rent rule), the recurring payment series the forecast leaves out of
+  everyday spending (detected or confirmed, since 2026-11-28), transfers between my own accounts,
+  and netted pairs. Card payments, e-Transfers to other people and withdrawals count
+  (2026-11-10). It was the daily spend until 2026-11-28; now the counts-only check prints it
+  beside the daily spend, for comparison.
 - Own-account series: a listed series whose payments are mostly transfers between
   my own accounts at the bank (the flow typing's "own-account transfer", unless I typed the row as
   something else; a payment to my own card or credit line is not one) is kept apart, so the
@@ -25,9 +31,9 @@
   v2, `starting_point`).
 Each estimate comes with a plain-words basis for the page, never blank: when nothing could be
 estimated it says why.
-What cannot be estimated is left at zero and named in `missing`, so the page can say so. Like the
-calculator, nothing here comes from the forecaster or the proposers: the series rules it shares
-with the forecast live in `lookahead.recurring_filter`.
+What cannot be estimated is left at zero and named in `missing`, so the page can say so. Only the
+daily spend comes from the forecaster (a forecast without simulated futures); the series rules
+shared with the forecast live in `lookahead.recurring_filter`.
 """
 
 import sqlite3
@@ -40,6 +46,7 @@ import pandas as pd
 
 from lookahead.flows import Flow as Typed
 from lookahead.flows import Txn, flow_types
+from lookahead.forecast.path import build_forecast, everyday_spend_per_day
 from lookahead.one_time import big_deposits, big_payments
 from lookahead.recurring_filter import possibly_ended_keys, weekly_card_keys
 from lookahead.recurring_store import Stored, rent_rule_of
@@ -97,7 +104,8 @@ class Prefill:
     window_days: int = 0
     income_counts: tuple[tuple[str, int], ...] = ()
     spend_counts: tuple[tuple[str, int], ...] = ()
-    spend_without_largest_cents: int | None = None  # the same average without the TOP_LEFT biggest
+    spend_without_largest_cents: int | None = None  # window average, TOP_LEFT biggest out
+    window_spend_cents: int = 0  # the window's average day (daily spend until 11-28)
 
 
 @dataclass(frozen=True)
@@ -177,8 +185,11 @@ def recurring_payments(
     return paying, possibly_ended_keys(series, posted, last)
 
 
-def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) -> Prefill:
-    """The calculator's starting values for an account, from its stored rows and series."""
+def prefill(
+    conn: sqlite3.Connection, account: str, series: Sequence[Stored], key: bytes | None = None
+) -> Prefill:  # fmt: skip
+    """The calculator's starting values for an account, from its stored rows and series. `key` is
+    the pseudonym key the Forecast page passes to its forecast (the daily spend is its figure)."""
     buffer = safety_buffer_cents(conn)
     newest = conn.execute(
         "SELECT posted_date, balance_after_cents FROM transactions WHERE account = ?"
@@ -267,36 +278,39 @@ def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) ->
     else:
         income_basis = "Your income is in a recurring series, listed below."
 
-    spend = 0
-    spend_basis = ""
+    window_spend = 0
     without_largest = None
     out_bucket = spend_buckets(w)
-    if span < MIN_HISTORY_DAYS:
-        missing.append("daily spend")
-        spend_basis = too_short
-    else:
+    if span >= MIN_HISTORY_DAYS:
         # Left out only what is counted elsewhere (2026-11-10, my decision; since 2026-11-28
         # every recurring series the forecast leaves out, not only confirmed ones): rent,
         # recurring series and transfers between my own accounts; refunded pairs net to zero.
         # Card payments, e-Transfers to other people and withdrawals are spending.
         out = w.money_out[out_bucket == COUNTED]
-        spend = round(-int(out["amount_cents"].sum()) / span)
+        window_spend = round(-int(out["amount_cents"].sum()) / span)
         paid = sorted((-int(c) for c in out["amount_cents"]), reverse=True)
         if len(paid) > TOP_LEFT:  # with 10 or fewer, the line would say $0: left out
             without_largest = round(sum(paid[TOP_LEFT:]) / span)
-        big = int((out_bucket == "big one-off payments").sum())
+    # The daily spend is the Forecast page's figure (polish batch 1b): its default estimate, with
+    # no simulated futures (they do not change it).
+    forecast = build_forecast(conn, account, "weekday", None, key, futures=0)
+    spend = everyday_spend_per_day(forecast) if forecast is not None else 0
+    if forecast is None:
+        missing.append("daily spend")
+        spend_basis = "No forecast could be made for this account: not estimated."
+    else:
         spend_basis = (
-            f"The average day over {span} days (days with no spending count): "
-            f"{_count(len(out), 'payment')} counted, card payments, e-Transfers to other "
-            "people and withdrawals included; rent, recurring payments, transfers "
-            f"between your own accounts, refunded pairs and {_count(big, 'big one-off payment')}"
-            " left out. Add a big payment back as a dated one-off money out."
+            "The Forecast page's everyday spending: the average spent on each weekday over the "
+            f"last 8 weeks, added up over the next {len(forecast.days)} days and divided by "
+            "them. Rent, recurring payments, transfers between your own accounts and big "
+            "one-time rows are left out, as in the forecast; bank fees are not in it either. "
+            "Add a big payment back as a dated one-off money out."
         )
     income_counts = _tally(in_bucket, ("deposits counted", *INCOME_LEFT_OUT))
     spend_counts = _tally(out_bucket, ("payments counted", *SPEND_LEFT_OUT))
     return Prefill(last, balance, tuple(flows), rent, income, int(spend), buffer,
                    tuple(missing), income_basis, spend_basis, tuple(own_flows), span,
-                   income_counts, spend_counts, without_largest)  # fmt: skip
+                   income_counts, spend_counts, without_largest, window_spend)  # fmt: skip
 
 
 @dataclass(frozen=True)

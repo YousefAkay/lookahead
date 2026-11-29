@@ -63,7 +63,7 @@ from lookahead.alerts import (  # noqa: E402
 )
 from lookahead.chance import chance_text  # noqa: E402
 from lookahead.db import connect  # noqa: E402
-from lookahead.forecast.path import BASELINES, build_forecast  # noqa: E402
+from lookahead.forecast.path import BASELINES, build_forecast, everyday_spend_per_day  # noqa: E402
 from lookahead.forecast.scenario import (  # noqa: E402
     ExtraItem,
     MovedBill,
@@ -195,7 +195,7 @@ if sim is not None:  # the design's "lowest expected balance" is the middle futu
     k_low = min(range(len(sim.p50)), key=lambda k: (sim.p50[k], k))
     low_day, low_cents = sim.days[k_low], sim.p50[k_low]
     middle_note = "in the middle future"
-spending_per_day = round(sum(d.spending_cents for d in forecast.days) / len(forecast.days))
+spending_per_day = everyday_spend_per_day(forecast)  # the Scenario page prefills the same
 buffer_text = html.escape(money_short(forecast.buffer_cents))
 if sim is not None:
     below = round(sim.shortfall_probability * sim.futures)

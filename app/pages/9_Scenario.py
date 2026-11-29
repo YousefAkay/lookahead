@@ -39,7 +39,6 @@ from lookahead.recurring_store import ensure_current  # noqa: E402
 from lookahead.scenario import Flow, Inputs, OneOff, Result, default_end, run  # noqa: E402
 from lookahead.scenario_prefill import (  # noqa: E402
     ANCHOR_YEAR,
-    TOP_LEFT,
     counts_top_up_twice,
     prefill,
     starting_point,
@@ -106,7 +105,7 @@ if not names:
     st.stop()
 account = account_setting(names)
 series = ensure_current(conn, account, stored_key)
-base = prefill(conn, account, series)
+base = prefill(conn, account, series, stored_key)  # the key the Forecast page uses
 
 # The public demo (demo mode) shares one database among its visitors, so a savings balance typed
 # there (possibly a visitor's own) stays in that visitor's session and is never written.
@@ -203,7 +202,6 @@ def basis_note(
     sentence: str,
     days: int,
     counts: tuple[tuple[str, int], ...],
-    without_largest: int | None = None,
 ) -> str:
     """An estimate's basis as a labelled block: one count per line, then the rule in words."""
     lines = [f"<strong>{html.escape(title)}</strong>"]
@@ -212,9 +210,6 @@ def basis_note(
         (counted, n), *left_out = counts
         lines.append(f"{html.escape(counted[:1].upper() + counted[1:])}: {n}")
         lines += [f"Left out, {html.escape(name)}: {k}" for name, k in left_out]
-    if without_largest is not None:  # to judge the average by; the field keeps the full one
-        lines.append(f"Without the {TOP_LEFT} biggest payments counted: "
-                     f"{html.escape(money(without_largest))} a day")  # fmt: skip
     lines.append(html.escape(sentence))
     return f'<p class="la-note">{"<br>".join(lines)}</p>'
 
@@ -301,7 +296,7 @@ with st.container(border=True, key="card-inputs"):
         spend = st.number_input("Daily spend ($)", min_value=0.0, step=1.0, key="sc_spend")
         st.markdown(
             basis_note("How the daily spend was estimated", base.spend_basis, base.window_days,
-                       base.spend_counts, base.spend_without_largest_cents),
+                       ()),
             unsafe_allow_html=True,
         )  # fmt: skip
         income_in = st.number_input(

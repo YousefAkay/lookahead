@@ -119,14 +119,31 @@ def test_a_future_lump_sum_raises_my_scenario_by_exactly_its_amount_from_its_day
         assert b - a == (250_000 if day >= gift.day else 0), day
 
 
-def test_the_calculator_and_its_adapter_import_nothing_from_the_forecaster_or_proposers() -> None:
+def test_the_calculator_imports_nothing_from_the_forecaster_or_proposers() -> None:
     code = (
-        "import sys, lookahead.scenario, lookahead.scenario_prefill; "
+        "import sys, lookahead.scenario; "
         "print([m for m in sys.modules if m.startswith(('lookahead.forecast', "
         "'lookahead.proposals', 'lookahead.alerts'))])"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_the_adapter_takes_only_the_daily_spend_from_the_forecaster() -> None:
+    """Polish batch 1b: the prefill's daily spend is the Forecast page's figure; nothing else of
+    the forecaster (and nothing of the proposers or alerts) is imported by the adapter."""
+    import ast
+    from pathlib import Path
+
+    import lookahead.scenario_prefill as adapter
+
+    tree = ast.parse(Path(adapter.__file__).read_text())
+    prefixes = ("lookahead.forecast", "lookahead.proposals", "lookahead.alerts")
+    used = {(node.module, a.name) for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(prefixes)
+            for a in node.names}  # fmt: skip
+    assert used == {("lookahead.forecast.path", "build_forecast"),
+                    ("lookahead.forecast.path", "everyday_spend_per_day")}  # fmt: skip
 
 
 # --- Income spread through the month, and top-ups ---

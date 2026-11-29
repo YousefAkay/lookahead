@@ -212,6 +212,13 @@ class Forecast:
         return next((d.day for d in self.days if d.balance_cents < self.buffer_cents), None)
 
 
+def everyday_spend_per_day(forecast: Forecast) -> int:
+    """The forecast's everyday spending a day, in cents: its spending over all forecast days,
+    divided by their number and rounded. The Forecast page shows it ("Everyday spending is about
+    $X a day") and the Scenario page prefills its daily spend with it, so both say the same."""
+    return round(sum(d.spending_cents for d in forecast.days) / len(forecast.days))
+
+
 def project_balance(
     start: ForecastStart, items: Sequence[ScheduledItem], spending_cumulative: Sequence[int],
     fees_cumulative: Sequence[int] | None = None,
