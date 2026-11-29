@@ -192,6 +192,7 @@ def test_home_shows_recorded_recurring_alerts_and_the_shortfall_the_forecast_wou
     """Since polish batch 1 (item 1) Home makes the Forecast page's look on an in-memory copy, so
     its shortfall line is the one the Forecast page would show now, recorded or not; recurring
     alerts are still read from the record."""
+    from lookahead.chance import chance_text
     from lookahead.db import connect_readonly
     from lookahead.needs_a_look import shortfall_as_forecast_shows
     from lookahead.pseudonymize import pseudonym_key
@@ -202,15 +203,22 @@ def test_home_shows_recorded_recurring_alerts_and_the_shortfall_the_forecast_wou
     ro = connect_readonly(isolated / "demo.db")
     expected = shortfall_as_forecast_shows(ro, account, pseudonym_key())
     ro.close()
-    shows = expected is not None and expected.status == "open"
-    assert ("Possible shortfall" in text_of(at)) == shows
+    assert expected is not None and expected.status == "open"  # this persona has a shortfall
+    assert f"Possible shortfall: {chance_text(expected.probability)}" in text_of(at)
     conn = connect(isolated / "demo.db")
-    add_alerts(conn, account)
+    add_alerts(conn, account)  # records a made-up 97% shortfall and a recurring alert
     conn.close()
     at = AppTest.from_file(str(ROUTER), default_timeout=300).run()
     assert not at.exception, at.exception
     text = text_of(at)
     assert "Needs a look" in text and "1 recurring alert open" in text
+    ro = connect_readonly(isolated / "demo.db")
+    live = shortfall_as_forecast_shows(ro, account, pseudonym_key())
+    ro.close()
+    assert live is not None  # the live look wins over the stale record
+    assert f"Possible shortfall: {chance_text(live.probability)}" in text
+    if chance_text(live.probability) != "97%":
+        assert "Possible shortfall: 97%" not in text
 
 
 # --- The demo click path (docs/DEMO.md), on made-up data ---
