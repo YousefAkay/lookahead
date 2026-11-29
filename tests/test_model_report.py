@@ -119,6 +119,8 @@ def test_the_page_without_real_results_says_run_locally(
     assert "Known limitations" in text and "Categorizer" in text
     assert "Not financial advice" in text
     assert text.count("shelved: not used by the app") == 2  # reliability and threshold cards
+    # every table has the phone-only swipe hint above it
+    assert text.count("Swipe sideways to see every column") >= len(frames)
 
 
 @pytest.mark.slow

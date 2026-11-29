@@ -23,6 +23,7 @@ from app.theme import (  # noqa: E402
     fmt_date,
     footer,
     style_balance_chart,
+    swipe_hint_html,
     tag_html,
     top_bar,
     transactions_table_html,
@@ -221,6 +222,7 @@ with st.container(border=True, key="card-txns"):
             st.rerun()
 
     with st.expander("Details: every column, all rows"):
+        st.markdown(swipe_hint_html(), unsafe_allow_html=True)
         st.dataframe(
             table,
             hide_index=True,

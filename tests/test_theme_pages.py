@@ -1,6 +1,14 @@
 """Pieces for Home and Transactions: link buttons, the status card, the transactions table."""
 
-from app.theme import COLORS, link_button_html, status_card_html, transactions_table_html
+from app.theme import (
+    COLORS,
+    CSS,
+    SWIPE_HINT,
+    link_button_html,
+    payments_table_html,
+    status_card_html,
+    transactions_table_html,
+)
 
 
 def test_a_link_button_is_a_link_that_carries_the_choice() -> None:
@@ -139,3 +147,17 @@ def test_the_recurring_count_says_found_and_confirmed() -> None:
     assert recurring_count(series("detected") * 5) == "5 found · 0 confirmed"
     mixed = series("detected", "confirmed", "user-added", "rejected")
     assert recurring_count(mixed) == "3 found · 2 confirmed"  # rejected ones are not counted
+
+
+def test_wide_tables_have_a_swipe_hint_above_them_and_empty_ones_do_not() -> None:
+    rent = [("Sep 1, 2026", "Rent", -90_000, None)]
+    for html in (transactions_table_html(ROWS), payments_table_html(rent)):
+        assert html.startswith(f'<p class="la-swipe">{SWIPE_HINT}</p>')
+        assert html.index("la-swipe") < html.index("overflow-x: auto")  # above the scrolling box
+    assert "la-swipe" not in transactions_table_html([]) + payments_table_html([])
+
+
+def test_the_swipe_hint_is_hidden_except_on_a_phone() -> None:
+    hidden, phone = CSS.split("@media (max-width: 760px)")
+    assert "p.la-swipe" in hidden and "display: none" in hidden.split("p.la-swipe", 1)[1][:120]
+    assert "p.la-swipe" in phone and "display: block" in phone.split("p.la-swipe", 1)[1][:120]

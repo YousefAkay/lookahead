@@ -375,6 +375,15 @@ def add_card_html() -> str:
     )
 
 
+SWIPE_HINT = "Swipe sideways to see every column →"
+
+
+def swipe_hint_html() -> str:
+    """A one-line hint above a wide table. The CSS shows it only on a phone, where the table is
+    wider than the screen and scrolls sideways; on a wider screen it is hidden."""
+    return f'<p class="la-swipe">{SWIPE_HINT}</p>'
+
+
 def payments_table_html(rows: Sequence[tuple[str, str, int, int | None]]) -> str:
     """The payments of one series: Date, Description, Amount, Balance after. A row is (date text,
     description, signed cents, balance cents or None). Descriptions are untrusted text and are
@@ -402,7 +411,9 @@ def payments_table_html(rows: Sequence[tuple[str, str, int, int | None]]) -> str
             f"{shown_balance}</td></tr>"
         )
     return (
-        f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; border-radius: 12px">'
+        swipe_hint_html()
+        + f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; '
+        f'border-radius: 12px">'
         f'<table style="width: 100%; min-width: 480px; border-collapse: collapse; margin: 0; '
         f'font-size: 14px"><thead><tr style="background: {COLORS.bg}">{head}</tr></thead>'
         f"<tbody>{''.join(body)}</tbody></table></div>"
@@ -516,7 +527,9 @@ def transactions_table_html(
             f'white-space: nowrap">{dash if balance is None else money(balance)}</td></tr>'
         )
     return (
-        f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; border-radius: 12px">'
+        swipe_hint_html()
+        + f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; '
+        f'border-radius: 12px">'
         f'<table style="width: 100%; min-width: 560px; border-collapse: collapse; margin: 0; '
         f'font-size: 14px"><thead><tr style="background: {COLORS.bg}">{head}</tr></thead>'
         f"<tbody>{''.join(body)}</tbody></table></div>"
@@ -542,6 +555,9 @@ h2, h3 {{ font-size: 20px !important; font-weight: 800 !important; letter-spacin
   font-size: 13px; }}
 [data-testid="stMarkdownContainer"] p.la-foot {{ margin: 0; color: {COLORS.faint}; font-size: 12px;
   text-align: center; }}
+/* the swipe hint above a wide table: shown on a phone only (see the @media rule) */
+p.la-swipe, [data-testid="stMarkdownContainer"] p.la-swipe {{ display: none; margin: 0 0 6px;
+  color: {COLORS.muted}; font-size: 13px; font-weight: 600; }}
 
 /* a jump link (See why) lands below the sticky bar, not under it */
 [id="alerts"], [id="evidence"] {{ scroll-margin-top: 96px; }}
@@ -711,6 +727,7 @@ button[data-variant="pills"][aria-pressed="true"] {{ border: 1.5px solid {COLORS
   [data-testid="stLayoutWrapper"]:has(> .st-key-la-gear), .st-key-la-gear {{ right: 16px; }}
   [data-testid="stMetric"] {{ min-height: 0; padding: 16px; }}
   h1 {{ font-size: 28px !important; }}
+  p.la-swipe, [data-testid="stMarkdownContainer"] p.la-swipe {{ display: block; }}
 }}
 """
 
@@ -1098,10 +1115,14 @@ def prepare_table(
 def show_table(
     df: pd.DataFrame, money: list[str] = (), dates: list[str] = (),  # type: ignore[assignment]
     money_in: list[str] = (), widths: dict[str, str | int] | None = None, whole: bool = False,  # type: ignore[assignment]
+    hint: bool = False,
 ) -> None:  # fmt: skip
     """A read-only table: no index, amounts as $1,234.56 (money in green where `money_in` says
     so), dates as Oct 2, 2026, plain headers. `widths` maps a column to "small", "medium", "large"
-    or pixels. `whole` shows every row (for a short table) instead of scrolling inside it."""
+    or pixels. `whole` shows every row (for a short table) instead of scrolling inside it. `hint`
+    puts the phone-only swipe hint above it (for a table wider than a phone)."""
+    if hint:
+        st.markdown(swipe_hint_html(), unsafe_allow_html=True)
     view = prepare_table(df, list(money), list(dates), list(money_in))
     widths = widths or {}
     config: dict = {}  # type: ignore[type-arg]

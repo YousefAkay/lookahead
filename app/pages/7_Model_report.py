@@ -105,7 +105,7 @@ with st.container(border=True, key="card-categorizer"):
              "With LLM fallback": f"{r['llm_accuracy']:.1%} / {r['llm_macro_f1']:.1%}"}
             for r in categorizer["rows"]
         ])  # fmt: skip
-        show_table(frame, whole=True)
+        show_table(frame, whole=True, hint=True)
         st.markdown(
             f'<p class="la-note">{categorizer["source"]} Trained on {categorizer["trained_on"]}. '
             + " ".join(categorizer["notes"])
@@ -156,7 +156,7 @@ with st.container(border=True, key="card-forecast"):
             columns["Real"] = column(real and real["own_buffer"], "ordinary", forecast_values)
             columns["Real, buffer $0"] = column(real and real["zero_buffer"], "ordinary",
                                                 forecast_values)  # fmt: skip
-        show_table(table(list(FORECAST_LABELS), columns), whole=True)
+        show_table(table(list(FORECAST_LABELS), columns), whole=True, hint=True)
         st.markdown(f'<p class="la-note">{HELD_OUT_NOTE}</p>', unsafe_allow_html=True)
         if not is_demo():
             st.markdown(f'<p class="la-note">{real_note}</p>'.replace("$", "&#36;"),
@@ -179,7 +179,7 @@ with st.container(border=True, key="card-alerts"):
             alert_columns["Real"] = column(real and real["own_buffer"], "alerts", alert_values)
             alert_columns["Real, buffer $0"] = column(real and real["zero_buffer"], "alerts",
                                                       alert_values)  # fmt: skip
-        show_table(table(list(ALERT_LABELS), alert_columns), whole=True)
+        show_table(table(list(ALERT_LABELS), alert_columns), whole=True, hint=True)
 
 # --- Reliability ---
 with st.container(border=True, key="card-reliability"):
@@ -201,7 +201,7 @@ with st.container(border=True, key="card-reliability"):
         if not is_demo():
             bin_columns["Real"] = column(real and real["own_buffer"], "ordinary",
                                          reliability_values)  # fmt: skip
-        show_table(table(bins, bin_columns), whole=True)
+        show_table(table(bins, bin_columns), whole=True, hint=True)
         st.markdown(
             '<p class="la-note">Calibrated: futures widened by a multiplier per day ahead and the '
             f"chance mapped ({synthetic['calibrated']['variant']}), fitted on 19 personas and "
@@ -249,7 +249,7 @@ with st.container(border=True, key="card-threshold"):
              f"{sum(p['lead_times']) / len(p['lead_times']):.1f}"}
             for p in pts
         ])  # fmt: skip
-        show_table(frame)
+        show_table(frame, hint=True)
         chosen = synthetic["threshold_chosen"]
         st.markdown(
             '<p class="la-note">'
@@ -273,7 +273,7 @@ with st.container(border=True, key="card-breakdowns"):
     if synthetic is not None:
         st.markdown("<h3>Synthetic, by archetype</h3>", unsafe_allow_html=True)
         show_table(pd.DataFrame(breakdown_rows(synthetic["by_archetype"]), columns=COLUMNS),
-                   whole=True)  # fmt: skip
+                   whole=True, hint=True)  # fmt: skip
         st.markdown(
             '<p class="la-note">IFAM and ITIGHT are international students with tuition and '
             "family money; DHOME and DRENT domestic students; SAL and SEM salaried; TIGHT a tight "
@@ -282,13 +282,13 @@ with st.container(border=True, key="card-breakdowns"):
         )
         st.markdown("<h3>Synthetic, by history before the date</h3>", unsafe_allow_html=True)
         show_table(pd.DataFrame(breakdown_rows(synthetic["by_history"], HISTORY_ORDER),
-                                columns=COLUMNS), whole=True)  # fmt: skip
+                                columns=COLUMNS), whole=True, hint=True)  # fmt: skip
     if not is_demo():  # nothing real on the demo
         st.markdown("<h3>Real, by history before the date</h3>", unsafe_allow_html=True)
         if real is not None:
             show_table(pd.DataFrame(breakdown_rows(real["own_buffer"]["by_history"],
                                                    HISTORY_ORDER), columns=COLUMNS),
-                       whole=True)  # fmt: skip
+                       whole=True, hint=True)  # fmt: skip
         else:
             st.caption(f"{RUN_LOCALLY}: python -m eval.backtest_real")
 
