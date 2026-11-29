@@ -83,3 +83,23 @@ def test_the_counts_only_check_counts_what_the_page_counts(db: Path, account: st
     cents = counted_spend(conn, account, series)
     assert len(cents) == dict(p.spend_counts)["payments counted"]
     assert round(sum(cents) / p.window_days) == p.daily_spend_cents
+
+
+@pytest.mark.slow
+def test_the_scenario_page_lists_detected_payments_and_says_so(
+    db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review N2: the list is no longer 'confirmed or added by you'."""
+    from streamlit.testing.v1 import AppTest
+
+    shutil.copy(db, tmp_path / "demo.db")
+    monkeypatch.setenv("LOOKAHEAD_DEMO", "1")
+    monkeypatch.setenv("LOOKAHEAD_SYNTHETIC_DIR", str(ROOT / "data" / "synthetic"))
+    monkeypatch.setenv("LOOKAHEAD_DEMO_DB", str(tmp_path / "demo.db"))
+    monkeypatch.setenv("LOOKAHEAD_PRIVATE_DB", str(tmp_path / "private" / "missing.db"))
+    at = AppTest.from_file(str(ROOT / "app" / "pages" / "9_Scenario.py"), default_timeout=300).run()
+    assert not at.exception, at.exception
+    text = " ".join(str(m.value) for m in at.markdown)
+    assert "found or added by you, as the forecast places them" in text
+    assert "confirmed or added by you" not in text
+    assert any("Netflix" in t.label for t in at.toggle)  # a detected series, listed

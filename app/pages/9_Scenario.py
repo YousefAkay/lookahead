@@ -60,7 +60,7 @@ SPREAD = "Spread evenly through the month"
 SET_DAY = "On a set day"
 RENT_DAY_NOTE = "No rent rule found: rent entered here is placed on the 1st of each month."
 TWICE_WARNING = (
-    "A confirmed top-up from savings is already in your recurring payments below, so this field "
+    "A recurring top-up from savings is already in your recurring payments below, so this field "
     "may count the same money twice."
 )
 COMBINED_NOTE = (
@@ -340,7 +340,8 @@ with st.container(border=True, key="card-inputs"):
     switches: list[Flow] = []
     if view.flows:
         st.markdown(
-            '<p class="la-note"><strong>Recurring payments</strong> (confirmed or added by you): '
+            '<p class="la-note"><strong>Recurring payments</strong> (found or added by you, as '
+            "the forecast places them): "
             "switch one off to see the difference.</p>",
             unsafe_allow_html=True,
         )

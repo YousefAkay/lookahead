@@ -1,10 +1,12 @@
 """Prefill the scenario calculator from the database: a small adapter, no Streamlit.
 
 - The balance: after the newest posting (rows within a day are stored newest first).
-- Recurring flows: my confirmed and hand-added series. A series with a rent rule is rent: its
-  latest allowed amount (my latest rent payment's amount if it is allowed, otherwise the larger
-  one) on its usual day. A rent series that has ended is dropped when another rent series is still
-  active (after a move, 2026-11-17).
+- Recurring flows: for money out, every series I have not rejected, as the forecast places them
+  (detected too; not weekly card purchases, not possibly ended: `recurring_payments`, since
+  2026-11-28); for money in, my confirmed and hand-added series. A series with a rent rule is
+  rent: its latest allowed amount (my latest rent payment's amount if it is allowed, otherwise
+  the larger one) on its usual day. A rent series that has ended is dropped when another rent
+  series is still active (after a move, 2026-11-17).
 - Income: the money in of the last WINDOW_DAYS, scaled to a month, less what is not income:
   transfers between my own accounts (the flow typing's "transfer", both directions), refunds,
   netted pairs, money already in a confirmed or hand-added series (ended ones too, 2026-11-17),
@@ -13,9 +15,10 @@
   usual day is kept for the "arrives on a set day" choice.
 - The daily spend: the average day of the last WINDOW_DAYS (total over the days, days with no
   spending included) of all money out except what is counted elsewhere: rent (a series with a
-  rent rule), confirmed or hand-added series, transfers between my own accounts, and netted pairs.
+  rent rule), the recurring payment series the forecast leaves out of everyday spending
+  (detected or confirmed, since 2026-11-28), transfers between my own accounts, and netted pairs.
   Card payments, e-Transfers to other people and withdrawals count (2026-11-10).
-- Own-account series: a confirmed or hand-added series whose payments are mostly transfers between
+- Own-account series: a listed series whose payments are mostly transfers between
   my own accounts at the bank (the flow typing's "own-account transfer", unless I typed the row as
   something else; a payment to my own card or credit line is not one) is kept apart, so the
   combined chequing-and-savings view can leave it out: there such transfers cancel out (scenario
@@ -23,7 +26,8 @@
 Each estimate comes with a plain-words basis for the page, never blank: when nothing could be
 estimated it says why.
 What cannot be estimated is left at zero and named in `missing`, so the page can say so. Like the
-calculator, nothing here comes from the forecaster or the proposers.
+calculator, nothing here comes from the forecaster or the proposers: the series rules it shares
+with the forecast live in `lookahead.recurring_filter`.
 """
 
 import sqlite3
@@ -80,7 +84,7 @@ INCOME_LEFT_OUT = (
 class Prefill:
     data_date: date | None  # the balance is at the end of this day
     balance_cents: int
-    flows: tuple[Flow, ...]  # confirmed and hand-added series, rent aside
+    flows: tuple[Flow, ...]  # recurring series as listed (see the module notes), rent aside
     rent: Flow | None
     income: Flow | None  # income not already in a series
     daily_spend_cents: int
@@ -88,7 +92,7 @@ class Prefill:
     missing: tuple[str, ...]  # what could not be estimated (left at zero)
     income_basis: str = ""
     spend_basis: str = ""
-    own_account_flows: tuple[Flow, ...] = ()  # confirmed series of transfers between my accounts
+    own_account_flows: tuple[Flow, ...] = ()  # listed series of transfers between my accounts
     # The counts behind the two estimates, for the page: (label, rows), in a fixed order
     window_days: int = 0
     income_counts: tuple[tuple[str, int], ...] = ()
@@ -106,7 +110,7 @@ class StartingPoint:
 
 
 def counts_top_up_twice(base: Prefill, top_ups_cents: int) -> bool:
-    """Chequing-only view: a confirmed top-up from savings is already listed and the top-ups field
+    """Chequing-only view: a recurring top-up from savings is already listed and the top-ups field
     adds more, so the same money may be counted twice (the page warns)."""
     return top_ups_cents > 0 and any(f.cents > 0 for f in base.own_account_flows)
 
