@@ -78,3 +78,36 @@ def test_ask_says_still_falling_when_the_lowest_is_the_last_day_asked(demo: Path
                         Context(conn, "synthetic-C", date(2026, 10, 2), None))  # fmt: skip
     text = headline(asked)
     assert "on Oct 31, the last day asked about, and still falling then" in text
+
+
+# --- the Forecast warning's timing (review B3): hand-made middle futures ---
+
+DAYS = tuple(DATA + timedelta(days=k) for k in range(1, 31))  # Oct 2 .. Oct 31
+BUFFER = 20_000
+
+
+def test_never_crossing_has_no_day() -> None:
+    from lookahead.alerts import dip_timing
+
+    p50 = tuple(50_000 - 100 * k for k in range(30))  # falls, stays above the buffer
+    assert dip_timing(DAYS, p50, BUFFER) == (None, DAYS[-1])  # still falling at the end
+    flat_inside = tuple(30_000 if k != 10 else 25_000 for k in range(30))
+    assert dip_timing(DAYS, flat_inside, BUFFER) == (None, None)
+
+
+def test_a_crossing_with_the_low_inside_is_around_the_crossing_and_not_still_falling() -> None:
+    from lookahead.alerts import dip_timing
+
+    p50 = tuple(30_000 - 2_000 * k if k < 10 else 10_000 + 1_000 * (k - 10) for k in range(30))
+    cross, falling = dip_timing(DAYS, p50, BUFFER)
+    assert cross == DAYS[6] and falling is None  # the low (day 10) recovers before the end
+    assert p50[6] < BUFFER <= p50[5]
+
+
+def test_a_crossing_with_the_low_on_the_last_day_is_still_falling() -> None:
+    from lookahead.alerts import dip_timing
+
+    p50 = tuple(40_000 - 1_000 * k for k in range(30))
+    cross, falling = dip_timing(DAYS, p50, BUFFER)
+    assert cross == DAYS[21] and falling == DAYS[-1]
+    assert p50[21] < BUFFER <= p50[20]

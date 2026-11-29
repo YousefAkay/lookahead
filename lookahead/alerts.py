@@ -26,6 +26,7 @@ stamp a dismissal. Runs must be recorded in order of their data dates (a replay 
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -112,9 +113,7 @@ def should_alert(
     sim: Simulation, buffer_cents: int, threshold: float = PROBABILITY_THRESHOLD
 ) -> bool:  # fmt: skip
     """The alert rule."""
-    return sim.shortfall_probability > threshold or (
-        sim.median_lowest_cents < buffer_cents
-    )
+    return sim.shortfall_probability > threshold or (sim.median_lowest_cents < buffer_cents)
 
 
 def snapshot_of(forecast: Forecast) -> Snapshot | None:
@@ -167,6 +166,17 @@ def low_when(low_day: date, last_day: date) -> str:
     if low_day >= last_day:
         return f"on {_day(low_day)}, the last day of the forecast, and still falling"
     return f"around {_day(low_day)}"
+
+
+def dip_timing(
+    days: Sequence[date], p50: Sequence[int], buffer_cents: int
+) -> tuple[date | None, date | None]:  # fmt: skip
+    """(the first day the middle future is below the buffer, None if it never is; the last
+    forecast day if the middle future is lowest then, i.e. still falling, else None). The
+    Forecast warning names the first as the dip day (polish audit item 10)."""
+    cross = next((d for d, v in zip(days, p50, strict=True) if v < buffer_cents), None)
+    k_low = min(range(len(p50)), key=lambda k: (p50[k], k))
+    return cross, days[-1] if k_low == len(p50) - 1 else None
 
 
 def forecast_last_day(data_date: date) -> date:
@@ -418,7 +428,7 @@ def _day(day: date) -> str:
 __all__ = [
     "BANDS", "DATE_SHIFT_DAYS", "MATERIAL_LOW_CENTS", "RULE_LABEL", "SAME_LOW_DAYS", "Episode",
     "RunResult", "Snapshot", "active_alert", "alert_message", "band_of", "build_evidence",
-    "dismiss", "episodes", "forecast_last_day", "low_when", "material_change", "record_run",
-    "record_snapshot", "restore",
+    "dip_timing", "dismiss", "episodes", "forecast_last_day", "low_when", "material_change",
+    "record_run", "record_snapshot", "restore",
     "should_alert", "snapshot_of", "worse_after_dismissal",
 ]  # fmt: skip

@@ -52,6 +52,7 @@ from lookahead.alerts import (  # noqa: E402
     PROBABILITY_THRESHOLD,
     RULE_LABEL,
     alert_message,
+    dip_timing,
     dismiss,
     episodes,
     forecast_last_day,
@@ -205,11 +206,11 @@ if sim is not None:
     without = f"(without irregular deposits: {without_chance})"
     # When: the day the middle future first goes below the buffer (a real crossing), and, when
     # its lowest point is the forecast's last day, that it is still falling then (item 10).
-    cross = next((d for d, v in zip(sim.days, sim.p50, strict=True)
-                  if v < forecast.buffer_cents), None)  # fmt: skip
-    when = f"around <strong>{fmt_day(cross)}</strong>" if cross else "in the next 30 days"
-    falling = (f", and the middle future is still falling on {fmt_day(low_day)}, the last day "
-               "of the forecast" if low_day >= sim.days[-1] else "")  # fmt: skip
+    cross, end = dip_timing(sim.days, sim.p50, forecast.buffer_cents)
+    when = (f"around <strong>{fmt_day(cross)}</strong>" if cross
+            else f"in the next {len(forecast.days)} days")  # fmt: skip
+    falling = (f", and the middle future is still falling on {fmt_day(end)}, the last day of "
+               "the forecast" if end else "")  # fmt: skip
     if snapshot is not None:  # the rule alerts
         sentence = (
             f"<strong>{chance} chance</strong> your balance dips below your "
