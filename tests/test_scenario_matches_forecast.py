@@ -15,7 +15,6 @@ from lookahead.scenario_prefill import (
     COUNTED,
     _typed,
     prefill,
-    recurring_payments,
     spend_buckets,
     window,
 )
@@ -46,9 +45,7 @@ def test_the_calculator_leaves_out_the_same_recurring_rows_as_the_forecast(
     from lookahead.views import transactions
 
     rows = transactions(conn, account)
-    typed = _typed(conn, account, p.data_date)
-    paying, _ = recurring_payments(series, typed, p.data_date)
-    w = window(rows, typed, series, p.data_date, paying)
+    w = window(rows, _typed(conn, account, p.data_date), series, p.data_date)
     bucket = spend_buckets(w)
     id_of = dict(conn.execute("SELECT fingerprint, id FROM transactions WHERE account = ?",
                               (account,)).fetchall())  # fmt: skip
@@ -72,3 +69,17 @@ def test_the_unconfirmed_e_transfer_is_a_recurring_line_not_daily_spend(db: Path
     assert forecast is not None
     everyday = sum(d.spending_cents for d in forecast.days) / len(forecast.days)
     assert p.daily_spend_cents < 1.5 * everyday  # was $46.64 against $23.42 before the fix
+
+
+@pytest.mark.parametrize("account", DEMO_ACCOUNTS)
+def test_the_counts_only_check_counts_what_the_page_counts(db: Path, account: str) -> None:
+    """Review N1: lookahead.scenario_check sorts the rows exactly as the Scenario page does, so
+    its daily spend is the page's."""
+    from lookahead.scenario_check import counted_spend
+
+    conn = connect(db)
+    series = current_without_saving(conn, account, None)
+    p = prefill(conn, account, series)
+    cents = counted_spend(conn, account, series)
+    assert len(cents) == dict(p.spend_counts)["payments counted"]
+    assert round(sum(cents) / p.window_days) == p.daily_spend_cents

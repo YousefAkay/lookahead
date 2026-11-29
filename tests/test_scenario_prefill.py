@@ -702,13 +702,11 @@ def test_transfers_out_to_savings_stay_in_the_reference_of_the_one_off_rule(
 
 def _counted(c: sqlite3.Connection, series: list) -> set[str]:  # type: ignore[type-arg]
     """The fingerprints the calculator counts as daily spend."""
-    from lookahead.scenario_prefill import COUNTED, _typed, recurring_payments, spend_buckets
+    from lookahead.scenario_prefill import COUNTED, _typed, spend_buckets
     from lookahead.scenario_prefill import window as window_of
     from lookahead.views import transactions
 
-    typed = _typed(c, ACCOUNT, LAST)
-    paying, _ = recurring_payments(series, typed, LAST)
-    w = window_of(transactions(c, ACCOUNT), typed, series, LAST, paying)
+    w = window_of(transactions(c, ACCOUNT), _typed(c, ACCOUNT, LAST), series, LAST)
     return set(w.money_out.loc[spend_buckets(w) == COUNTED, "fingerprint"])
 
 

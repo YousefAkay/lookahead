@@ -198,7 +198,7 @@ def prefill(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) ->
                    and rent_rule_of(s) is not None]  # fmt: skip
     rent_keys = {s.key for s in rent_series}
     rows = transactions(conn, account)
-    w = window(rows, typed, series, last, paying)
+    w = window(rows, typed, series, last)
     own = w.own
     flows: list[Flow] = []
     own_flows: list[Flow] = []
@@ -312,11 +312,11 @@ class Window:
     in_paying: set[str] = field(default_factory=set)
 
 
-def window(
-    rows: pd.DataFrame, typed: "_Typed", series: Sequence[Stored], last: date,
-    paying: Sequence[Stored] = (),
-) -> Window:  # fmt: skip
-    """The window ending on `last` and the sets the two estimates leave out."""
+def window(rows: pd.DataFrame, typed: "_Typed", series: Sequence[Stored], last: date) -> Window:
+    """The window ending on `last` and the sets the two estimates leave out. The recurring
+    payments are worked out here, by the forecast's rule, so every caller (the page and the
+    counts-only check) sorts the rows the same way."""
+    paying, _ = recurring_payments(series, typed, last)
     first = rows["date"].min().date()
     since = max(first, last - timedelta(days=WINDOW_DAYS - 1))
     recent = rows[rows["date"].dt.date >= since]

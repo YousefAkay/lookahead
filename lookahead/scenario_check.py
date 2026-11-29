@@ -166,10 +166,11 @@ def report(conn: sqlite3.Connection, account: str, series: Sequence[Stored]) -> 
         )
     detected = {
         fp for s in series if s.status == "detected" for fp in s.evidence
-    }  # shown on the Recurring page, not on Scenario
+    }  # detected series the calculator counts: only weekly card purchases (polish batch 1)
     in_detected = counted["fingerprint"].isin(detected)
     lines.append(
-        f"Counted rows that belong to a detected (not confirmed) series: {int(in_detected.sum())}"
+        f"Counted rows that belong to a detected series (weekly card purchases only, as the "
+        f"forecast counts them): {int(in_detected.sum())}"
         f" rows, {pct(int(counted_money[in_detected].sum()), total).strip()} of counted."
     )
 
