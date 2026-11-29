@@ -695,3 +695,73 @@ def test_transfers_out_to_savings_stay_in_the_reference_of_the_one_off_rule(
     assert dict(p.income_counts)["one-off deposits (big lump sums)"] == 0
     assert p.income is not None and p.income.cents == round(2 * 90_000 * (365.25 / 12) / 90)
     c.close()
+
+
+# --- The forecast's two series rules inside the calculator (polish batch 1, review B2) ---
+
+
+def _counted(c: sqlite3.Connection, series: list) -> set[str]:  # type: ignore[type-arg]
+    """The fingerprints the calculator counts as daily spend."""
+    from lookahead.scenario_prefill import COUNTED, _typed, recurring_payments, spend_buckets
+    from lookahead.scenario_prefill import window as window_of
+    from lookahead.views import transactions
+
+    typed = _typed(c, ACCOUNT, LAST)
+    paying, _ = recurring_payments(series, typed, LAST)
+    w = window_of(transactions(c, ACCOUNT), typed, series, LAST, paying)
+    return set(w.money_out.loc[spend_buckets(w) == COUNTED, "fingerprint"])
+
+
+def _fps(c: sqlite3.Connection, text: str) -> set[str]:
+    return {r[0] for r in c.execute(
+        "SELECT fingerprint FROM transactions WHERE sub_description = ?", (text,))}  # fmt: skip
+
+
+def test_a_possibly_ended_payment_series_is_out_of_the_daily_spend_but_not_carried_on(
+    tmp_path: Path,
+) -> None:
+    """A detected monthly payment last paid 81 days before the data's last day (more than 1.5
+    months): the forecast does not place it and keeps its rows out of everyday spending."""
+    c = connect(tmp_path / "e.db")
+    window(c)
+    for m in range(1, 5):  # January to April, the 10th; nothing since
+        insert(c, date(2026, m, 10), -4_500, "Opos Gym Club", kind="bill payment", flow="everyday")
+    series = stored(c)
+    gym = next(s for s in series if s.name and "Gym" in s.name)
+    assert gym.status == "detected"
+    p = prefill(c, ACCOUNT, series)
+    assert not any("Gym" in f.name for f in p.flows)  # not carried on
+    assert not _fps(c, "Opos Gym Club") & _counted(c, series)  # and not daily spend either
+
+
+def test_a_weekly_series_of_card_purchases_is_spending_not_a_recurring_line(
+    tmp_path: Path,
+) -> None:
+    c = connect(tmp_path / "w.db")
+    window(c)
+    day = LAST - timedelta(days=7 * 20)
+    while day <= LAST:  # the same coffee every Monday: a weekly series of card purchases
+        insert(c, day, -525, "Opos Coffee Spot", flow="everyday")
+        day += timedelta(days=7)
+    series = stored(c)
+    coffee = next(s for s in series if s.name and "Coffee" in s.name)
+    assert (coffee.status, coffee.cadence) == ("detected", "weekly")
+    p = prefill(c, ACCOUNT, series)
+    assert not any("Coffee" in f.name for f in p.flows)
+    in_window = {fp for fp in _fps(c, "Opos Coffee Spot")}
+    assert in_window & _counted(c, series)  # counted as everyday spending, as the forecast does
+
+
+def test_a_confirmed_weekly_card_series_stays_a_recurring_line(tmp_path: Path) -> None:
+    c = connect(tmp_path / "k.db")
+    window(c)
+    day = LAST - timedelta(days=7 * 20)
+    while day <= LAST:
+        insert(c, day, -525, "Opos Coffee Spot", flow="everyday")
+        day += timedelta(days=7)
+    coffee = next(s for s in stored(c) if s.name and "Coffee" in s.name)
+    confirm(c, ACCOUNT, coffee, LONG_AGO)
+    series = stored(c)
+    p = prefill(c, ACCOUNT, series)
+    assert any("Coffee" in f.name for f in p.flows)
+    assert not _fps(c, "Opos Coffee Spot") & _counted(c, series)
