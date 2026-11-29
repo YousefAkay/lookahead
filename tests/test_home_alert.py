@@ -97,3 +97,16 @@ def test_the_home_page_shows_the_alert_on_a_first_visit(
     assert "synthetic-C" in text
     assert "Possible shortfall" in text
     assert "Nothing needs a look" not in text
+
+
+def test_a_database_from_before_the_alert_tables_shows_no_alert_and_does_not_crash(
+    db: Path,
+) -> None:
+    """Review N4: as `needs_a_look`, an older database simply has nothing to show."""
+    conn = connect(db)
+    conn.execute("DROP TABLE alert_events")
+    conn.execute("DROP TABLE alert_episodes")
+    conn.commit()
+    conn.close()
+    ro = connect_readonly(db)
+    assert shortfall_as_forecast_shows(ro, ACCOUNT, None) is None

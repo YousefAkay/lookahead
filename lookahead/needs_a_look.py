@@ -1,4 +1,5 @@
-"""Home's "Needs a look" card: the alerts already recorded, counted without running anything.
+"""Home's "Needs a look" card: the alerts already recorded, plus the shortfall alert as the
+Forecast page would show it now.
 
 It reads the stored alert episodes only (lookahead/recurring_alerts.py for recurring payments,
 lookahead/alerts.py for a possible shortfall, lookahead/budget_alerts.py for a possible
@@ -68,8 +69,11 @@ def shortfall_as_forecast_shows(
     alert): its look at the default forecast is made on an in-memory copy, so `conn` (which may
     be read-only) is never written."""
     copy = sqlite3.connect(":memory:")
+    copy.row_factory = sqlite3.Row  # rows by column name, as the Forecast page reads them
     try:
         conn.backup(copy)
+        if not copy.execute("SELECT 1 FROM sqlite_master WHERE name = 'alert_episodes'").fetchone():
+            return None  # a database from before the alert tables: nothing to show (review N4)
         forecast = build_forecast(copy, account, "weekday", None, key)  # the Forecast page's
         if forecast is None:
             return None
