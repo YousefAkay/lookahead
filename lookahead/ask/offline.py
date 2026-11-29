@@ -135,9 +135,11 @@ def period_of(q: str) -> tuple[dict[str, Any] | None, str]:
         m = re.search(pattern, q)
         if m:
             return period, q[: m.start()] + q[m.end() :]
-    m = re.search(rf"\b(?:last|past) {NUM} (day|week|month)s?\b", q) or re.search(
-        rf"\b(?:les|ces) {NUM} (jour|semaine|mois)s? (?:derniers|dernieres)\b", q
-    )
+    m = (re.search(rf"\b(?:last|past) {NUM} (day|week|month)s?\b", q)
+         or re.search(rf"\b(?:les|ces) {NUM} (jour|semaine|mois)s? (?:derniers|dernieres)\b", q)
+         # the usual French order: "ces 3 derniers mois" (polish audit item 4)
+         or re.search(rf"\b(?:(?:dans|pendant|durant|sur) )?(?:les|ces|mes) {NUM} "
+                      rf"(?:derniers|dernieres) (jour|semaine|mois)s?\b", q))  # fmt: skip
     if m:
         n = _num(m.group(1)) or 1
         unit = {"day": "days", "jour": "days", "week": "weeks", "semaine": "weeks",
