@@ -82,3 +82,12 @@ An audit of the app as it is (forecaster v3), before any polishing. Nothing was 
 | Other pages | 1.0 to 1.4 | 1.0 to 1.4 | 3.3 to 4.2 | 3.2 to 4.3 |
 
 No page showed an error box or a Python exception, at either width, locally or hosted. All 48 edge-case runs (12 pages × 4 databases) finished without an exception.
+
+## Corrections and status after polish batch 1
+
+- **#2 was wrong in this audit.** The wide tables do scroll sideways inside their card on a phone (Transactions: 571 px of table in a 306 px window). A phone just shows no scrollbar, so nothing hints that Amount and Balance are there. Severity: confusing, not broken. How to fix it is a layout choice, still open.
+- **#17, first half, is not a bug.** "Caf? Quorvel" is deliberate: the generator writes pure ASCII and turns accents into "?", as the bank's own export files do. The second half (the demo's "last import" date) is fixed.
+- **Fixed in batch 1:** #1, #3, #4, #5, #8, #9, #10 and #17 (the import date).
+  - #5 now leaves out the same recurring-payment rows as the forecast. The two daily spends still differ by their window (90 days against 8 weeks by weekday): synthetic-C now shows $26.46 against $23.42, where it was $46.64.
+  - #8 also rewords two Model report lines in general terms.
+- **#21** stays as disclosed. Its optional change is an open choice.
