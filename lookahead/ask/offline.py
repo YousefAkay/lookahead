@@ -348,9 +348,13 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
 # "at" or "chez" before a name. Searched on its own, not as the leftmost preposition, so "in
 # total at metro" and "au total chez metro" find it.
 AT = r"\b(?:at|chez)\b "
-# Words that, alone after "at" / "chez" (with numbers), make no name: "at least $50", "at night",
+# Words that, alone after "at" / "chez" (with an amount), make no name: "at least $50", "at night",
 # "chez moi". "at Home Depot" is still a name (polish batch 1c, review N2 and R1).
-NOT_NAMES = frozenset("least most all once night home lunch noon end of moi nous".split())
+NOT_NAMES = frozenset(
+    "least most all once night home lunch noon end of moi nous dollar dollars".split()
+)
+# Where the words after "at" / "chez" stop being its own: another preposition or "at" / "chez".
+AFTER_AT = frozenset("at chez on in en pour sur dans for to from with".split())
 
 
 def is_merchant(
@@ -365,23 +369,29 @@ def is_merchant(
 
 def _at_name(
     tail: str, names: Iterable[str], aliases: Mapping[str, str] | None
-) -> tuple[int, int, str] | None:
-    """(where the first "at" / "chez" starts, where the one naming something starts, the name).
-    An "at" whose words up to the next "at" / "chez" are only NOT_NAMES words or numbers names
-    nothing ("at least $40 at metro": the name is "metro"), unless a merchant is called that.
-    None when no "at" / "chez" is written; position -1 and "" when none of them names anything."""
+) -> tuple[int, str, int, str] | None:
+    """(where the first "at" / "chez" starts, the words after it, where the one naming something
+    starts, the name). An "at" whose own words (up to another preposition or a category word)
+    are only NOT_NAMES words or an amount names nothing ("at least $40 at metro": the name is
+    "metro"; "at least $40 on groceries": none), unless a merchant is called that. None when no
+    "at" / "chez" is written; position -1 and "" when none of them names anything."""
     found = list(re.finditer(AT, tail))
     if not found:
         return None
+    first = _trim(tail[found[0].end() :])
     for m in found:
         named = _trim(tail[m.end() :])
         if not named:
             continue
-        head = re.split(r"\b(?:at|chez)\b", named)[0].split()
-        filler = all(w in NOT_NAMES or re.fullmatch(r"[\d.,]+", w) for w in head)
+        head = []
+        for w in named.split():
+            if w in AFTER_AT or w in WORD_CATEGORIES:
+                break
+            head.append(w)
+        filler = bool(head) and all(w in NOT_NAMES or re.fullmatch(r"[\d.,]+", w) for w in head)
         if not filler or is_merchant(named, names, aliases):
-            return found[0].start(), m.start(), named
-    return found[0].start(), -1, ""
+            return found[0].start(), first, m.start(), named
+    return found[0].start(), first, -1, ""
 
 
 def _subject(
@@ -404,10 +414,14 @@ def _subject(
     spend = re.search(SPEND, rest)
     tail = rest[spend.end() :] if spend else rest
     at = _at_name(tail, names, aliases)
-    if at is not None and not at[2]:
-        tail = tail[: at[0]]  # "at least $50", "at night", "chez moi": no name, nothing to look up
+    filler = ""
+    if at is not None and not at[3]:
+        # "at least $50", "at night", "chez moi": no name, nothing to look up. Only the word "at"
+        # goes: the words after it stay, so "at least $40 on groceries" still reads "groceries".
+        # They are kept as a name if nothing else says what to count (never all rows).
+        tail, filler = tail[: at[0]] + " " + at[1], at[1]
     elif at is not None:
-        _, where, named = at
+        _, _, where, named = at
         # The name after "at" / "chez" decides, the same way however it is written (polish batch
         # 1c): my merchant if it is one (case and accents ignored); else the category, said so;
         # else the name stays a merchant phrase, which the run reports as not found. A category
@@ -422,6 +436,8 @@ def _subject(
     category, merchant = subject_of(tail)
     if category is None and merchant is None:
         category = category_of(rest)
+    if filler and category is None and merchant is None:
+        return None, filler, None  # "purchases over $20 at night": a name, so "not found"
     return category, merchant, None
 
 

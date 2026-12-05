@@ -328,3 +328,41 @@ def test_at_least_then_a_category_word_after_at_keeps_the_note(tmp_path: Path) -
     ctx = Context(build(tmp_path / "e.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
     step = plan_for("How many purchases of at least $40 at metro last month?", ctx)["steps"][0]
     assert step["categories"] == ["Transport"] and step["instead_of"] == "metro"
+
+
+@pytest.mark.parametrize(("question", "category"), [
+    ("How many purchases of at least $40 on groceries last month?", "Groceries"),
+    ("Combien j'ai dépensé chez moi en épicerie le mois dernier ?", "Groceries"),
+])  # fmt: skip
+def test_a_filler_at_before_a_category_keeps_the_category(
+    tmp_path: Path, question: str, category: str
+) -> None:
+    """Review round 3, N1: the words after "at least" end at the next preposition, so the
+    category said after them still answers, with no note."""
+    ctx = Context(build(tmp_path / "f.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for(question, ctx)["steps"][0]
+    assert step["categories"] == [category]
+    assert "instead_of" not in step and "merchants" not in step
+
+
+def test_an_amount_in_words_after_at_least_still_reads_the_later_name(tmp_path: Path) -> None:
+    ctx = Context(build(tmp_path / "w.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    q = "How many purchases of at least 40 dollars at metro last month?"
+    step = plan_for(q, ctx)["steps"][0]
+    assert step["categories"] == ["Transport"] and step["instead_of"] == "metro"
+
+
+@pytest.mark.parametrize("question", [
+    "How many purchases over $20 at night last month?",
+    "List my purchases chez moi le mois dernier",
+    "How many purchases over $20 at the end of the month?",
+])  # fmt: skip
+def test_a_filler_at_with_nothing_else_to_count_is_not_answered_over_all_rows(
+    tmp_path: Path, question: str
+) -> None:
+    """Review round 3, N2: with no category or merchant said, "at night" stays a name, so the
+    answer is "not found" (as before batch 1c), never a count or list of every row."""
+    ctx = Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    assert data["steps"][0].get("merchants"), data["steps"][0]
+    assert run(parse(data), ctx).kind == "not_found"
