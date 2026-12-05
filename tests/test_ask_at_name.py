@@ -387,3 +387,28 @@ def test_at_least_and_at_most_are_kept_as_amount_limits(
     other = "min_dollars" if field == "max_dollars" else "max_dollars"
     assert step["categories"] == [category]
     assert step[field] == float(question.split("$")[1].split()[0]) and other not in step
+
+
+@pytest.mark.parametrize("question", [
+    "Show at most 10 grocery purchases over $40 last month",
+    "Show at most 10 grocery purchases above $40 last month",
+])  # fmt: skip
+def test_at_most_a_number_of_rows_is_no_ceiling(tmp_path: Path, question: str) -> None:
+    """Review round 5, B1: "at most" counts as a ceiling only right before a dollar amount; in
+    "at most 10 purchases over $40" it is about rows, and "over" makes $40 a floor."""
+    ctx = Context(build(tmp_path / "r.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for(question, ctx)["steps"][0]
+    assert step.get("min_dollars") == 40 and "max_dollars" not in step
+
+
+@pytest.mark.parametrize(("question", "count"), [
+    ("How many purchases of at most $100 at metro last month?", 2),  # $97 and $11
+    ("How many purchases of at least $50 at metro last month?", 1),  # $97
+])  # fmt: skip
+def test_a_floor_and_a_ceiling_count_the_right_rows(
+    tmp_path: Path, question: str, count: int
+) -> None:
+    """Review round 5, N2: the limits counted end to end on made-up Transport rows."""
+    ctx = Context(build(tmp_path / "e.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    out = run(parse(plan_for(question, ctx)), ctx)
+    assert out.kind == "answer" and out.result.value == count

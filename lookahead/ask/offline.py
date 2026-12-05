@@ -332,8 +332,25 @@ MAX_WORDS = r"\b(largest|biggest|plus grosse?|plus gros|most .* in one go|in one
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
 # An amount as a limit: "at most $40" is a ceiling, "at least $40" a floor (polish batch 1c review:
 # once "at least" / "at most" were no longer read as a merchant name, they had to be read here).
-AT_MOST = r"\b(under|below|less than|moins de|at most|au plus)\b"
-AT_LEAST = r"\b(over|above|more than|plus de|at least|au moins)\b"
+# They count only right before a dollar amount ("at most $40", "au plus 40 $", "at least 40
+# dollars"): in "at most 10 purchases over $40", "at most" is about rows, and "over" decides.
+_DOLLARS = r"(?: de)?\s*(?:\$\s*\d|\d[\d.,]*\s*(?:\$|dollars?\b))"
+AT_MOST = rf"\b(?:under|below|less than|moins de)\b|\b(?:at most|au plus){_DOLLARS}"
+AT_LEAST = rf"\b(?:over|above|more than|plus de)\b|\b(?:at least|au moins){_DOLLARS}"
+
+
+def _limit(raw: str) -> str | None:
+    """Which limit the amount is: "max_dollars", "min_dollars", or None. Read in the question as
+    typed (lowercased), since "at most $X" needs its dollar sign; none of these words has an
+    accent."""
+    typed = raw.casefold()
+    if re.search(AT_MOST, typed):
+        return "max_dollars"
+    if re.search(AT_LEAST, typed):
+        return "min_dollars"
+    return None
+
+
 BY = {
     "month": "month",
     "mois": "month",
@@ -520,10 +537,9 @@ def _list(
     category, merchant, instead = _subject(q, rest, names, aliases)
     rows = _rows(category, merchant, period, instead_of=instead)
     amount = dollars_of(raw)
-    if amount is not None and re.search(AT_MOST, q):
-        rows["max_dollars"] = amount
-    elif amount is not None and re.search(AT_LEAST, q):
-        rows["min_dollars"] = amount
+    limit = _limit(raw)
+    if amount is not None and limit is not None:
+        rows[limit] = amount
     order = "latest"
     if re.search(r"\b(largest|biggest|plus gros)\b", q):
         order = "largest"
@@ -549,7 +565,7 @@ def _count_over(
     period, rest = period_of(q)
     category, merchant, instead = _subject(q, rest, names, aliases)
     rows = _rows(category, merchant, period, instead_of=instead)
-    if re.search(AT_MOST, q):
+    if _limit(raw) == "max_dollars":
         rows["max_dollars"] = amount
     else:
         rows["min_dollars"] = amount
