@@ -330,6 +330,10 @@ INCOME = (r"\b(earn(ed)?|receive[d]?|got paid|get paid|made|gagne|recu|income|re
           r"did i get|i got)\b")  # fmt: skip
 MAX_WORDS = r"\b(largest|biggest|plus grosse?|plus gros|most .* in one go|in one go)\b"
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
+# An amount as a limit: "at most $40" is a ceiling, "at least $40" a floor (polish batch 1c review:
+# once "at least" / "at most" were no longer read as a merchant name, they had to be read here).
+AT_MOST = r"\b(under|below|less than|moins de|at most|au plus)\b"
+AT_LEAST = r"\b(over|above|more than|plus de|at least|au moins)\b"
 BY = {
     "month": "month",
     "mois": "month",
@@ -516,9 +520,9 @@ def _list(
     category, merchant, instead = _subject(q, rest, names, aliases)
     rows = _rows(category, merchant, period, instead_of=instead)
     amount = dollars_of(raw)
-    if amount is not None and re.search(r"\b(under|below|less than|moins de)\b", q):
+    if amount is not None and re.search(AT_MOST, q):
         rows["max_dollars"] = amount
-    elif amount is not None and re.search(r"\b(over|above|more than|plus de)\b", q):
+    elif amount is not None and re.search(AT_LEAST, q):
         rows["min_dollars"] = amount
     order = "latest"
     if re.search(r"\b(largest|biggest|plus gros)\b", q):
@@ -545,7 +549,7 @@ def _count_over(
     period, rest = period_of(q)
     category, merchant, instead = _subject(q, rest, names, aliases)
     rows = _rows(category, merchant, period, instead_of=instead)
-    if re.search(r"\b(under|below|less than|moins de)\b", q):
+    if re.search(AT_MOST, q):
         rows["max_dollars"] = amount
     else:
         rows["min_dollars"] = amount

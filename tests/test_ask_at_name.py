@@ -366,3 +366,24 @@ def test_a_filler_at_with_nothing_else_to_count_is_not_answered_over_all_rows(
     data = plan_for(question, ctx)
     assert data["steps"][0].get("merchants"), data["steps"][0]
     assert run(parse(data), ctx).kind == "not_found"
+
+
+@pytest.mark.parametrize(("question", "field", "category"), [
+    ("How many grocery purchases of at most $40 last month?", "max_dollars", "Groceries"),
+    ("How many grocery purchases of at least $40 last month?", "min_dollars", "Groceries"),
+    ("List my grocery purchases of at least $50 last month", "min_dollars", "Groceries"),
+    ("List my grocery purchases of at most $50 last month", "max_dollars", "Groceries"),
+    ("List my purchases of at least $50 on groceries last month", "min_dollars", "Groceries"),
+    ("List my purchases of at least $40 at metro last month", "min_dollars", "Transport"),
+    ("How many purchases of at most $40 at metro last month?", "max_dollars", "Transport"),
+])  # fmt: skip
+def test_at_least_and_at_most_are_kept_as_amount_limits(
+    tmp_path: Path, question: str, field: str, category: str
+) -> None:
+    """Review round 4, B1 and B2: once "at least $X" / "at most $X" is no merchant name, the
+    amount is still a limit: a floor or a ceiling, never dropped and never the wrong way."""
+    ctx = Context(build(tmp_path / "a.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for(question, ctx)["steps"][0]
+    other = "min_dollars" if field == "max_dollars" else "max_dollars"
+    assert step["categories"] == [category]
+    assert step[field] == float(question.split("$")[1].split()[0]) and other not in step
