@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from lookahead.ask.answer import ask_offline
 from lookahead.ask.offline import parse_question
 from lookahead.ask.plan import PlanError, check_phrases, parse
 from lookahead.ask.run import Context, run
@@ -224,7 +225,7 @@ def test_a_category_with_a_merchant_answers_within_the_category(
 def test_a_category_with_no_such_merchant_says_at_x_was_not_used(
     tmp_path: Path, question: str, name: str
 ) -> None:
-    """No merchant called metro, so Groceries answers, with the note: "at metro" is never dropped."""
+    """No merchant called metro: Groceries answers, with the note ("at metro" is never dropped)."""
     ctx = Context(build(tmp_path / "c.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
     data = plan_for(question, ctx)
     step = data["steps"][0]
@@ -246,3 +247,52 @@ def test_a_category_with_an_unknown_name_after_at_also_says_so(
     data = plan_for(question, ctx)
     assert data["steps"][0]["instead_of"] == "lumenwick"
     assert GROCERIES_NOTE.format("lumenwick") in run(parse(data), ctx).notes
+
+
+def test_a_spelling_joined_to_a_merchant_counts_as_that_merchant(tmp_path: Path) -> None:
+    """Review N3: the parser looks names up with the spellings I joined on the merchants page,
+    as the run does, so it never says "No merchant called X" for one the run would match."""
+    conn = build(tmp_path / "a.db", TRANSPORT_ROWS)
+    with conn:
+        conn.execute("INSERT INTO merchants VALUES (1, 'Quorvel Market', 'user')")
+        conn.execute("INSERT INTO merchant_aliases VALUES ('qvl mkt', 1, 'user')")
+    ctx = Context(conn, ACCOUNT, TODAY)
+    asked = ask_offline("How much did I spend on groceries at qvl mkt last month?", ctx)
+    assert asked.outcome is not None and asked.outcome.kind == "answer"
+    assert asked.outcome.result.value == 4_200  # Quorvel Market's groceries
+    assert not any("No merchant called" in n for n in asked.outcome.notes)
+    step = parse_question("How much did I spend on groceries at qvl mkt last month?",
+                          ["Quorvel Market"])["steps"][0]  # fmt: skip
+    assert step.get("instead_of") == "qvl mkt"  # without the spellings it would be "no merchant"
+
+
+@pytest.mark.parametrize(("question", "category"), [
+    ("How much did I spend on groceries at night last month?", "Groceries"),
+    ("How much did I spend on groceries at home last month?", "Groceries"),
+    ("Combien j'ai dépensé en épicerie chez moi le mois dernier ?", "Groceries"),
+])  # fmt: skip
+def test_words_that_start_no_name_after_at_get_no_note(
+    tmp_path: Path, question: str, category: str
+) -> None:
+    """Review N2: "at night", "at home", "chez moi" name no merchant: the category answers
+    without a note about them."""
+    ctx = Context(build(tmp_path / "w.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for(question, ctx)["steps"][0]
+    assert step["categories"] == [category] and "instead_of" not in step
+    assert "merchants" not in step
+
+
+def test_at_least_is_not_a_name(tmp_path: Path) -> None:
+    """ "at least $40" names no merchant: Groceries, with no note about "least 40". (How the
+    amount itself is read is the shape's business, not this rule's.)"""
+    ctx = Context(build(tmp_path / "l.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for("How many grocery purchases at least $40 last month?", ctx)["steps"][0]
+    assert step["categories"] == ["Groceries"]
+    assert "instead_of" not in step and "merchants" not in step
+
+
+def test_a_merchant_called_like_such_a_word_is_still_found(tmp_path: Path) -> None:
+    rows = TRANSPORT_ROWS + [("2026-09-08", -2_500, "Home Hardware", "Shopping")]
+    ctx = Context(build(tmp_path / "h.db", rows), ACCOUNT, TODAY)
+    step = plan_for("How much did I spend at home hardware last month?", ctx)["steps"][0]
+    assert step["merchants"] == ["home hardware"]

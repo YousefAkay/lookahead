@@ -159,8 +159,9 @@ class Rows(Strict):
     kinds: list[Kind] = Field(default_factory=list, max_length=5)
     min_dollars: float | None = Field(default=None, ge=0, le=MAX_DOLLARS)
     max_dollars: float | None = Field(default=None, gt=0, le=MAX_DOLLARS)
-    # A name written after "at" / "chez" that is no merchant of my data but is a category word
-    # ("at metro"): the category is shown instead, and the answer says so (polish batch 1b).
+    # A name written after "at" / "chez" that is no merchant of my data, with a category shown
+    # instead: the name's own category word ("at metro") or a category said before it ("on
+    # groceries at lumenwick"); the answer says so (polish batches 1b and 1c).
     instead_of: Phrase | None = None
 
     @model_validator(mode="after")

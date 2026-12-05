@@ -91,3 +91,4 @@ No page showed an error box or a Python exception, at either width, locally or h
   - #5 now leaves out the same recurring-payment rows as the forecast. The two daily spends still differ by their window (90 days against 8 weeks by weekday): synthetic-C now shows $26.46 against $23.42, where it was $46.64.
   - #8 also rewords two Model report lines in general terms.
 - **#21** stays as disclosed. Its optional change is an open choice.
+- **#3 changed in polish batch 1c (2026-12-05).** "at Metro" on an account with no Metro merchant no longer says "not found": it answers for Transport with the note "No merchant called metro; showing Transport instead.", as "at metro" does. Letter case no longer changes the path (DECISIONS, 2026-12-05).

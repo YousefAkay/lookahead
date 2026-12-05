@@ -18,7 +18,7 @@ Anything else: None, and the page says "I can't answer that yet" with examples.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from lookahead.ask.match import match, plain
@@ -348,18 +348,23 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
 # The name written after "at" or "chez" (filler words trimmed later). Searched on its own, not as
 # the leftmost preposition, so "in total at metro" and "au total chez metro" find it.
 AT = r"\b(?:at|chez)\b (.+)$"
+# Words that, right after "at" / "chez", start no name ("at least $50", "at night", "chez moi"),
+# unless one of my merchants is called that (polish batch 1c, review N2).
+NOT_NAMES = frozenset("least most all once night home lunch noon end moi nous".split())
 
 
-def is_merchant(phrase: str, names: Iterable[str]) -> bool:
+def is_merchant(
+    phrase: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> bool:
     """Is the phrase one of my merchants, ignoring case and accents? The run's own matcher
-    (same name, same letters, whole words of a name), without its typo level: a category word
-    that is merely spelled like a name is not a merchant."""
-    found = match(phrase, names)
+    (same name, a spelling I joined to a merchant, same letters, whole words of a name), without
+    its typo level: a category word that is merely spelled like a name is not a merchant."""
+    found = match(phrase, names, aliases)
     return found.status != "none" and found.how != "close spelling"
 
 
 def _subject(
-    q: str, rest: str, names: Iterable[str]
+    q: str, rest: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> tuple[str | None, str | None, str | None]:  # fmt: skip
     """(category, merchant phrase, the name a category stands in for). A merchant of my data
     named in the question wins, with a category word said beside it ("groceries at Maxi"). Any
@@ -379,13 +384,15 @@ def _subject(
     tail = rest[spend.end() :] if spend else rest
     at = re.search(AT, tail)
     named = _trim(at.group(1)) if at else ""
+    if named and named.split()[0] in NOT_NAMES and not is_merchant(named, names, aliases):
+        tail, named = tail[: at.start()], ""  # "at least $50", "at night", "chez moi": no name
     if named:
         # The name after "at" / "chez" decides, the same way however it is written (polish batch
         # 1c): my merchant if it is one (case and accents ignored); else the category, said so;
         # else the name stays a merchant phrase, which the run reports as not found. A category
         # said before it ("on groceries at metro") narrows the merchant or is the one shown.
         before = category_of(tail[: at.start()])
-        if is_merchant(named, names):
+        if is_merchant(named, names, aliases):
             return before, named, None
         shown = before or WORD_CATEGORIES.get(named)
         if shown is not None:
@@ -397,7 +404,9 @@ def _subject(
     return category, merchant, None
 
 
-def _spending(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _spending(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     if not re.search(SPEND, q) and "$" not in raw:
         return None
     if re.search(VAGUE_PERIODS, q):
@@ -405,7 +414,7 @@ def _spending(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     if re.search(VAGUE_WORDS, q) and category_of(q) is None:
         return _ask("which_one")
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names)
+    category, merchant, instead = _subject(q, rest, names, aliases)
     if merchant is not None and merchant in VAGUE_SUBJECTS:
         return _ask("subject")
     if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
@@ -457,7 +466,9 @@ def _spending(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
                              "measure": measure}]}  # fmt: skip
 
 
-def _list(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _list(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     listing = re.search(r"\b(list|show)\b", q) and re.search(
         r"\b(purchases|transactions|orders|payments|achats|commandes)\b", q
     )
@@ -465,7 +476,7 @@ def _list(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     if not (listing or several):
         return None
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names)
+    category, merchant, instead = _subject(q, rest, names, aliases)
     rows = _rows(category, merchant, period, instead_of=instead)
     amount = dollars_of(raw)
     if amount is not None and re.search(r"\b(under|below|less than|moins de)\b", q):
@@ -485,7 +496,9 @@ def _list(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
                              "limit": max(1, min(limit, 200))}]}  # fmt: skip
 
 
-def _count_over(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _count_over(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     """How many purchases over / under an amount."""
     if not re.search(r"\bhow many\b|\bcombien de\b", q):
         return None
@@ -493,7 +506,7 @@ def _count_over(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None
     if amount is None:
         return None
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names)
+    category, merchant, instead = _subject(q, rest, names, aliases)
     rows = _rows(category, merchant, period, instead_of=instead)
     if re.search(r"\b(under|below|less than|moins de)\b", q):
         rows["max_dollars"] = amount
@@ -503,7 +516,9 @@ def _count_over(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None
                              "measure": "count"}]}  # fmt: skip
 
 
-def _top(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _top(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     m = re.search(rf"\btop {NUM}?|\b(biggest|largest|main|principales?|plus grosses?|plus gros) "
                   r"(spending )?(categories|categorie|categories de depenses|merchants|"
                   r"marchands|commerces)\b|\bwhere did (most of )?my money go\b|"
@@ -537,7 +552,9 @@ def _window(q: str) -> dict[str, Any] | None:
     return until
 
 
-def _forecast(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _forecast(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     dip = re.search(r"\b(chance|risk|risque|likely|probabilit[ey]|odds|will i (go|dip|fall|drop)"
                     r"|am i going to (go|dip)|vais je (passer|tomber))\b", q)  # fmt: skip
     below = re.search(r"\b(below|under|sous|en dessous|negative|overdraft|negatif|dip|short)\b", q)
@@ -570,7 +587,9 @@ def _forecast(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     return None
 
 
-def _budget(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _budget(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     if not re.search(r"\bbudgets?\b", q):
         return None
     step: dict[str, Any] = {"op": "budget", "name": "answer"}
@@ -580,14 +599,18 @@ def _budget(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     return {"steps": [step]}
 
 
-def _safe(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _safe(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     if re.search(r"\bsafe(ly)? to spend\b|\bhow much can i (safely )?spend\b|\bcombien (puis je|"
                  r"je peux) depenser\b|\bdepenser sans risque\b", q):  # fmt: skip
         return {"steps": [{"op": "safe_to_spend", "name": "answer"}]}
     return None
 
 
-def _recurring(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
+def _recurring(
+    q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     listing = re.search(r"\b(recurring|regular|repeating) (payments?|bills?|charges?|deposits?)\b|"
                         r"\bmy (subscriptions|bills)\b|\bsubscriptions do i have\b|"
                         r"\bpaiements? recurrents?\b|\bmes abonnements\b|\bprelevements?\b",
@@ -604,9 +627,12 @@ def _recurring(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     return None
 
 
-def parse_question(question: str, merchants: Iterable[str] = ()) -> dict[str, Any] | None:
+def parse_question(
+    question: str, merchants: Iterable[str] = (), aliases: Mapping[str, str] | None = None
+) -> dict[str, Any] | None:
     """A plan as JSON-like data, or None when no shape fits. `merchants`: the merchant names in
-    my data (offline only, so they may be used; nothing is sent)."""
+    my data; `aliases`: the spellings I joined to them, as the run matches them (offline only,
+    so they may be used; nothing is sent)."""
     q = plain(question)
     names = list(merchants)
     if not q:
@@ -618,7 +644,7 @@ def parse_question(question: str, merchants: Iterable[str] = ()) -> dict[str, An
     if any(re.search(p, q) for p in NOT_OFFLINE):
         return None
     for shape in (_safe, _budget, _recurring, _forecast, _top, _list, _count_over, _spending):
-        plan = shape(q, question, names)
+        plan = shape(q, question, names, aliases)
         if plan is not None:
             return plan
     return None

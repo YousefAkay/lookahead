@@ -271,7 +271,7 @@ def _commit() -> str:
 
 
 def offline(question: str, ctx: Context) -> dict[str, Any] | None:
-    return parse_question(question, ctx.merchant_names())
+    return parse_question(question, ctx.merchant_names(), ctx.aliases())
 
 
 def llm_planner(send: Send, spend: Spend) -> Planner:
