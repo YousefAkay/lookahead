@@ -60,7 +60,7 @@ def build(path: Path, rows: list[tuple[str, int, str, str]]) -> sqlite3.Connecti
 
 
 def plan_for(question: str, ctx: Context) -> dict[str, Any]:
-    data = parse_question(question, ctx.merchant_names())
+    data = parse_question(question, ctx.merchant_names(), ctx.aliases())  # as the app does
     assert data is not None, question
     check_phrases(parse(data), question)  # every name phrase is copied from the question
     return data
@@ -292,7 +292,39 @@ def test_at_least_is_not_a_name(tmp_path: Path) -> None:
 
 
 def test_a_merchant_called_like_such_a_word_is_still_found(tmp_path: Path) -> None:
-    rows = TRANSPORT_ROWS + [("2026-09-08", -2_500, "Home Hardware", "Shopping")]
-    ctx = Context(build(tmp_path / "h.db", rows), ACCOUNT, TODAY)
-    step = plan_for("How much did I spend at home hardware last month?", ctx)["steps"][0]
-    assert step["merchants"] == ["home hardware"]
+    """Review R2: a spelling "home" joined to a merchant is not taken for "at home" (the name is
+    not seen by the full-name lookup, only by the matcher with my spellings)."""
+    conn = build(
+        tmp_path / "h.db", TRANSPORT_ROWS + [("2026-09-08", -2_500, "Lumenwick", "Shopping")]
+    )
+    with conn:
+        conn.execute("INSERT INTO merchants VALUES (1, 'Lumenwick', 'user')")
+        conn.execute("INSERT INTO merchant_aliases VALUES ('home', 1, 'user')")
+    ctx = Context(conn, ACCOUNT, TODAY)
+    step = plan_for("How much did I spend at home last month?", ctx)["steps"][0]
+    assert step["merchants"] == ["home"]
+    assert (
+        run(parse(plan_for("How much did I spend at home last month?", ctx)), ctx).result.value
+        == 2_500
+    )
+
+
+@pytest.mark.parametrize("question", [
+    "How many purchases over $50 at Home Depot last month?",
+    "List my purchases at Home Depot last month",
+    "How many purchases of at least $40 at lumenwick last month?",
+])  # fmt: skip
+def test_a_name_starting_with_such_a_word_is_still_a_name(tmp_path: Path, question: str) -> None:
+    """Review R1: only an "at" followed by nothing but those words (or numbers) is skipped, and a
+    later "at X" is still read; a name that is no merchant stays "not found", never all rows."""
+    ctx = Context(build(tmp_path / "d.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    step = data["steps"][0]
+    assert step.get("merchants") in (["home depot"], ["lumenwick"])
+    assert run(parse(data), ctx).kind == "not_found"
+
+
+def test_at_least_then_a_category_word_after_at_keeps_the_note(tmp_path: Path) -> None:
+    ctx = Context(build(tmp_path / "e.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for("How many purchases of at least $40 at metro last month?", ctx)["steps"][0]
+    assert step["categories"] == ["Transport"] and step["instead_of"] == "metro"

@@ -345,12 +345,12 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
          r"store|commerce)s?\b|\bbreak ?down\b")  # fmt: skip
 
 
-# The name written after "at" or "chez" (filler words trimmed later). Searched on its own, not as
-# the leftmost preposition, so "in total at metro" and "au total chez metro" find it.
-AT = r"\b(?:at|chez)\b (.+)$"
-# Words that, right after "at" / "chez", start no name ("at least $50", "at night", "chez moi"),
-# unless one of my merchants is called that (polish batch 1c, review N2).
-NOT_NAMES = frozenset("least most all once night home lunch noon end moi nous".split())
+# "at" or "chez" before a name. Searched on its own, not as the leftmost preposition, so "in
+# total at metro" and "au total chez metro" find it.
+AT = r"\b(?:at|chez)\b "
+# Words that, alone after "at" / "chez" (with numbers), make no name: "at least $50", "at night",
+# "chez moi". "at Home Depot" is still a name (polish batch 1c, review N2 and R1).
+NOT_NAMES = frozenset("least most all once night home lunch noon end of moi nous".split())
 
 
 def is_merchant(
@@ -361,6 +361,27 @@ def is_merchant(
     its typo level: a category word that is merely spelled like a name is not a merchant."""
     found = match(phrase, names, aliases)
     return found.status != "none" and found.how != "close spelling"
+
+
+def _at_name(
+    tail: str, names: Iterable[str], aliases: Mapping[str, str] | None
+) -> tuple[int, int, str] | None:
+    """(where the first "at" / "chez" starts, where the one naming something starts, the name).
+    An "at" whose words up to the next "at" / "chez" are only NOT_NAMES words or numbers names
+    nothing ("at least $40 at metro": the name is "metro"), unless a merchant is called that.
+    None when no "at" / "chez" is written; position -1 and "" when none of them names anything."""
+    found = list(re.finditer(AT, tail))
+    if not found:
+        return None
+    for m in found:
+        named = _trim(tail[m.end() :])
+        if not named:
+            continue
+        head = re.split(r"\b(?:at|chez)\b", named)[0].split()
+        filler = all(w in NOT_NAMES or re.fullmatch(r"[\d.,]+", w) for w in head)
+        if not filler or is_merchant(named, names, aliases):
+            return found[0].start(), m.start(), named
+    return found[0].start(), -1, ""
 
 
 def _subject(
@@ -382,16 +403,16 @@ def _subject(
         return category_of(left), phrase, None
     spend = re.search(SPEND, rest)
     tail = rest[spend.end() :] if spend else rest
-    at = re.search(AT, tail)
-    named = _trim(at.group(1)) if at else ""
-    if named and named.split()[0] in NOT_NAMES and not is_merchant(named, names, aliases):
-        tail, named = tail[: at.start()], ""  # "at least $50", "at night", "chez moi": no name
-    if named:
+    at = _at_name(tail, names, aliases)
+    if at is not None and not at[2]:
+        tail = tail[: at[0]]  # "at least $50", "at night", "chez moi": no name, nothing to look up
+    elif at is not None:
+        _, where, named = at
         # The name after "at" / "chez" decides, the same way however it is written (polish batch
         # 1c): my merchant if it is one (case and accents ignored); else the category, said so;
         # else the name stays a merchant phrase, which the run reports as not found. A category
         # said before it ("on groceries at metro") narrows the merchant or is the one shown.
-        before = category_of(tail[: at.start()])
+        before = category_of(tail[:where])
         if is_merchant(named, names, aliases):
             return before, named, None
         shown = before or WORD_CATEGORIES.get(named)
