@@ -155,3 +155,21 @@ def test_the_page_writes_nothing(isolated: Path) -> None:
     asked("What are my recurring payments?")
     asked("What will my balance be in 2 weeks?")
     assert hashlib.sha256((isolated / "demo.db").read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize(("question", "note"), [
+    ("How much did I spend at Metro last month?",
+     "No merchant called metro; showing Transport instead."),
+    ("How much did I spend on groceries at Lumenwick last month?",
+     "No merchant called lumenwick; showing Groceries instead."),
+    ("Combien j'ai dépensé en épicerie chez lumenwick le mois dernier ?",
+     "No merchant called lumenwick; showing Groceries instead."),
+])  # fmt: skip
+def test_a_category_shown_for_a_name_says_so_on_the_page(
+    isolated: Path, question: str, note: str
+) -> None:
+    """Polish batches 1b and 1c: a name after "at" / "chez" that is no merchant of the demo
+    account is answered for the category, and the page shows the note under the answer."""
+    at = asked(question)
+    assert answer_of(at).startswith("You spent $"), answer_of(at)
+    assert note in [str(c.value) for c in at.caption]

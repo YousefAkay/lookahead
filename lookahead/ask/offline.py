@@ -227,20 +227,11 @@ def _trim(text: str) -> str:
     return " ".join(words)
 
 
-def proper_words(raw: str) -> frozenset[str]:
-    """The words written with a capital in the question as typed, except its first word, made
-    plain: a capital marks a name ("at Metro") rather than a category word ("at the metro")."""
-    words = re.findall(r"[^\W\d_]+", raw)
-    return frozenset(plain(w) for w in words[1:] if w[:1].isupper())
-
-
-def subject_of(rest: str, proper: frozenset[str] = frozenset()) -> tuple[str | None, str | None]:
-    """(category, merchant phrase) from the words after 'at / chez / on / en / ...'. A phrase that
-    is exactly a category word is that category, unless it follows 'at' or 'chez' written with
-    capitals (`proper`): then it is a merchant's name, so a merchant missing from the data is
-    said to be missing instead of answered for a category (polish audit item 3). After 'at' or
-    'chez' anything else is a merchant; after 'on', 'in', 'en' or 'pour' a category word
-    anywhere wins."""
+def subject_of(rest: str) -> tuple[str | None, str | None]:
+    """(category, merchant phrase) from the words after 'to / from / on / en / ...' (a name after
+    'at' or 'chez' is read before this, in `_subject`). A phrase that is exactly a category word
+    is that category; after 'to', 'from' or 'with' anything else is a merchant; after 'on', 'in',
+    'en' or 'pour' a category word anywhere wins. Letter case plays no part (polish batch 1c)."""
     m = re.search(r"\b(at|to|chez|from|with|au|aux|on|in|for|en|pour|sur|dans)\b (.+)$", rest)
     if not m:
         return None, None
@@ -248,8 +239,6 @@ def subject_of(rest: str, proper: frozenset[str] = frozenset()) -> tuple[str | N
     if not phrase:
         return None, None
     if phrase in WORD_CATEGORIES:
-        if m.group(1) in ("at", "chez") and all(w in proper for w in phrase.split()):
-            return None, phrase
         return WORD_CATEGORIES[phrase], None
     if m.group(1) in ("at", "to", "chez", "from", "with"):
         return None, phrase
@@ -356,11 +345,9 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
          r"store|commerce)s?\b|\bbreak ?down\b")  # fmt: skip
 
 
-def at_phrase(rest: str) -> str | None:
-    """The name written after "at" or "chez" (filler words trimmed), or None. Searched on its own,
-    not as the leftmost preposition, so "in total at metro" and "au total chez metro" find it."""
-    m = re.search(r"\b(?:at|chez)\b (.+)$", rest)
-    return (_trim(m.group(1)) or None) if m else None
+# The name written after "at" or "chez" (filler words trimmed later). Searched on its own, not as
+# the leftmost preposition, so "in total at metro" and "au total chez metro" find it.
+AT = r"\b(?:at|chez)\b (.+)$"
 
 
 def is_merchant(phrase: str, names: Iterable[str]) -> bool:
@@ -372,13 +359,14 @@ def is_merchant(phrase: str, names: Iterable[str]) -> bool:
 
 
 def _subject(
-    q: str, rest: str, names: Iterable[str], raw: str = ""
+    q: str, rest: str, names: Iterable[str]
 ) -> tuple[str | None, str | None, str | None]:  # fmt: skip
     """(category, merchant phrase, the name a category stands in for). A merchant of my data
-    named in the question wins, with a category word said beside it ("groceries at Maxi"). A
-    category word written in lowercase after "at" / "chez" ("at metro", "chez metro") is looked
-    up in my merchants first (polish batch 1b): a merchant answers for the merchant; otherwise
-    the category answers, and the name is returned third so the answer says so."""
+    named in the question wins, with a category word said beside it ("groceries at Maxi"). Any
+    other name after "at" / "chez" is looked up in my merchants, ignoring case and accents
+    (polish batches 1b and 1c): a merchant answers for the merchant (within a category said
+    before it); otherwise a category answers if there is one, and the name is returned third so
+    the answer says so; otherwise the name is a merchant phrase, reported as not found."""
     names = list(names)
     known = known_merchant_name(rest, names)
     if known is not None:
@@ -389,13 +377,21 @@ def _subject(
         return category_of(left), phrase, None
     spend = re.search(SPEND, rest)
     tail = rest[spend.end() :] if spend else rest
-    category, merchant = subject_of(tail, proper_words(raw))
-    if category is not None and merchant is None:
-        named = at_phrase(tail)
-        if named is not None and WORD_CATEGORIES.get(named) == category:
-            if is_merchant(named, names):
-                return None, named, None
-            return category, None, named
+    at = re.search(AT, tail)
+    named = _trim(at.group(1)) if at else ""
+    if named:
+        # The name after "at" / "chez" decides, the same way however it is written (polish batch
+        # 1c): my merchant if it is one (case and accents ignored); else the category, said so;
+        # else the name stays a merchant phrase, which the run reports as not found. A category
+        # said before it ("on groceries at metro") narrows the merchant or is the one shown.
+        before = category_of(tail[: at.start()])
+        if is_merchant(named, names):
+            return before, named, None
+        shown = before or WORD_CATEGORIES.get(named)
+        if shown is not None:
+            return shown, None, named
+        return None, named, None
+    category, merchant = subject_of(tail)
     if category is None and merchant is None:
         category = category_of(rest)
     return category, merchant, None
@@ -409,7 +405,7 @@ def _spending(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     if re.search(VAGUE_WORDS, q) and category_of(q) is None:
         return _ask("which_one")
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names, raw)
+    category, merchant, instead = _subject(q, rest, names)
     if merchant is not None and merchant in VAGUE_SUBJECTS:
         return _ask("subject")
     if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
@@ -469,7 +465,7 @@ def _list(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None:
     if not (listing or several):
         return None
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names, raw)
+    category, merchant, instead = _subject(q, rest, names)
     rows = _rows(category, merchant, period, instead_of=instead)
     amount = dollars_of(raw)
     if amount is not None and re.search(r"\b(under|below|less than|moins de)\b", q):
@@ -497,7 +493,7 @@ def _count_over(q: str, raw: str, names: Iterable[str]) -> dict[str, Any] | None
     if amount is None:
         return None
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names, raw)
+    category, merchant, instead = _subject(q, rest, names)
     rows = _rows(category, merchant, period, instead_of=instead)
     if re.search(r"\b(under|below|less than|moins de)\b", q):
         rows["max_dollars"] = amount

@@ -1,7 +1,10 @@
 """Ask, polish batch 1b: a category word written in lowercase after "at" / "chez" ("at metro",
 "chez metro") is looked up in the account's merchants first, ignoring case and accents. A
 merchant answers for the merchant; otherwise the category answers and the answer says so ("No
-merchant called metro; showing Transport instead"), never silently. Made-up rows only."""
+merchant called metro; showing Transport instead"), never silently. Polish batch 1c: the same
+path however the name is written ("at Metro", "at metro", "in total at Metro", French with
+"chez" / "au total chez"), and a category said beside "at X" never drops it silently. Made-up rows
+only."""
 
 import sqlite3
 from datetime import date
@@ -123,17 +126,6 @@ def test_a_typo_of_a_merchant_is_not_taken_for_it(tmp_path: Path) -> None:
     assert NOTE in run(parse(data), ctx).notes
 
 
-def test_a_capitalized_name_that_is_no_merchant_is_still_said_to_be_missing(
-    tmp_path: Path,
-) -> None:
-    """Polish audit item 3 stays: "at Metro" written with a capital is a name, so a merchant
-    missing from the data is said to be missing, not answered for a category."""
-    ctx = Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    data = plan_for("How much did I spend at Metro last month?", ctx)
-    assert data["steps"][0]["merchants"] == ["metro"]
-    assert run(parse(data), ctx).kind == "not_found"
-
-
 def test_a_category_after_on_or_en_has_no_note(tmp_path: Path) -> None:
     """Only a name after "at" / "chez" can be a merchant; "on transport" is the category."""
     ctx = Context(build(tmp_path / "o.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
@@ -154,3 +146,103 @@ def test_the_plan_checks_hold_instead_of_to_one_category_and_the_question() -> N
                 {**base, "categories": ["Transport", "Groceries"]}):  # fmt: skip
         with pytest.raises(PlanError):
             parse({"steps": [bad, agg]})
+
+
+# --- Polish batch 1c: letter case never changes the path; "at X" is never dropped ---
+
+SAME_PATH = (  # one question written eight ways: capital or not, another preposition or not
+    "How much did I spend at Metro last month?",
+    "How much did I spend at metro last month?",
+    "How much did I spend in total at Metro last month?",
+    "How much did I spend in total at metro last month?",
+    "Combien j'ai dépensé chez Metro le mois dernier ?",
+    "Combien j'ai dépensé chez metro le mois dernier ?",
+    "Combien j'ai dépensé au total chez Metro le mois dernier ?",
+    "Combien j'ai dépensé au total chez metro le mois dernier ?",
+)
+
+
+@pytest.mark.parametrize("question", SAME_PATH)
+def test_case_and_preposition_never_change_the_path(tmp_path: Path, question: str) -> None:
+    """The merchant when there is one (case and accents ignored); else the category with the
+    note; the same for every way of writing it."""
+    shop = Context(build(tmp_path / "m.db", TRANSPORT_ROWS + METRO_STORE), ACCOUNT, TODAY)
+    data = plan_for(question, shop)
+    assert data["steps"][0]["merchants"] == ["metro"] and "categories" not in data["steps"][0]
+    out = run(parse(data), shop)
+    assert out.kind == "answer" and out.result.value == 10_000 and NOTE not in out.notes
+    none = Context(build(tmp_path / "c.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, none)
+    assert data["steps"][0]["categories"] == ["Transport"]
+    assert data["steps"][0]["instead_of"] == "metro"
+    out = run(parse(data), none)
+    assert out.kind == "answer" and out.result.value == 10_800 and NOTE in out.notes
+
+
+NEITHER = (  # a name that is no merchant and no category word
+    "How much did I spend at Lumenwick last month?",
+    "How much did I spend at lumenwick last month?",
+    "How much did I spend in total at Lumenwick last month?",
+    "Combien j'ai dépensé chez lumenwick le mois dernier ?",
+    "Combien j'ai dépensé au total chez Lumenwick le mois dernier ?",
+)
+
+
+@pytest.mark.parametrize("question", NEITHER)
+def test_neither_a_merchant_nor_a_category_is_not_found(tmp_path: Path, question: str) -> None:
+    ctx = Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    assert data["steps"][0]["merchants"] == ["lumenwick"]
+    assert run(parse(data), ctx).kind == "not_found"
+
+
+BOTH = (  # a category and "at / chez X" in one question
+    ("How much did I spend on groceries at metro last month?", "metro"),
+    ("How much did I spend on groceries at Metro last month?", "metro"),
+    ("Combien j'ai dépensé en épicerie chez metro le mois dernier ?", "metro"),
+    ("Combien j'ai dépensé en épicerie chez Metro le mois dernier ?", "metro"),
+)
+GROCERIES_NOTE = "No merchant called {}; showing Groceries instead."
+
+
+@pytest.mark.parametrize(("question", "name"), BOTH)
+def test_a_category_with_a_merchant_answers_within_the_category(
+    tmp_path: Path, question: str, name: str
+) -> None:
+    rows = TRANSPORT_ROWS + METRO_STORE + [("2026-09-26", -500, "Métro Plus", "Shopping")]
+    ctx = Context(build(tmp_path / "m.db", rows), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    step = data["steps"][0]
+    assert step["categories"] == ["Groceries"] and step["merchants"] == [name]
+    out = run(parse(data), ctx)
+    assert out.kind == "answer" and out.result.value == 10_000  # its groceries, not its $5 shop
+    assert [m.names for m in out.matches] == [("Métro Plus",)]
+    assert not any("No merchant called" in n for n in out.notes)
+
+
+@pytest.mark.parametrize(("question", "name"), BOTH)
+def test_a_category_with_no_such_merchant_says_at_x_was_not_used(
+    tmp_path: Path, question: str, name: str
+) -> None:
+    """No merchant called metro, so Groceries answers, with the note: "at metro" is never dropped."""
+    ctx = Context(build(tmp_path / "c.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    step = data["steps"][0]
+    assert step["categories"] == ["Groceries"] and step["instead_of"] == name
+    assert "merchants" not in step
+    out = run(parse(data), ctx)
+    assert out.kind == "answer" and out.result.value == 4_200  # Quorvel Market
+    assert GROCERIES_NOTE.format(name) in out.notes
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I spend on groceries at Lumenwick last month?",
+    "Combien j'ai dépensé en épicerie chez lumenwick le mois dernier ?",
+])  # fmt: skip
+def test_a_category_with_an_unknown_name_after_at_also_says_so(
+    tmp_path: Path, question: str
+) -> None:
+    ctx = Context(build(tmp_path / "u.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    assert data["steps"][0]["instead_of"] == "lumenwick"
+    assert GROCERIES_NOTE.format("lumenwick") in run(parse(data), ctx).notes

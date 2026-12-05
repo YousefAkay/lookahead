@@ -1,7 +1,7 @@
-"""Ask parser fixes from the polish audit (items 3 and 4): a merchant named with a capital after
-"at"/"chez" stays a merchant even when its name is also a category word, so a merchant that is
-not in the data gets a plain "not found" instead of a category answer; French "ces/les N derniers
-mois" is a period, never a merchant name."""
+"""Ask parser fixes from the polish audit (items 3 and 4). Item 3 as changed in polish batch 1c:
+"at Metro" / "chez Metro" with no Metro merchant answers for the category and says so, as the
+lowercase form does (letter case never changes the path); a merchant in the data is still found.
+Item 4: French "ces/les N derniers mois" is a period, never a merchant name."""
 
 import pytest
 
@@ -18,10 +18,10 @@ def _rows(plan: dict | None) -> dict:  # type: ignore[type-arg]
 
 @pytest.mark.parametrize("q", ["How much did I spend at Metro last month?",
                                "Combien j'ai dépensé chez Metro le mois dernier?"])  # fmt: skip
-def test_a_capitalized_name_after_at_is_a_merchant_not_a_category(q: str) -> None:
+def test_a_capitalized_category_word_with_no_merchant_is_the_category_with_a_note(q: str) -> None:
     rows = _rows(parse_question(q, ["Tim Hortons", "Uber"]))
-    assert rows.get("merchants") == ["metro"]
-    assert "categories" not in rows
+    assert rows.get("categories") == ["Transport"] and rows.get("instead_of") == "metro"
+    assert "merchants" not in rows
 
 
 def test_a_category_word_after_at_still_means_the_category() -> None:
@@ -52,8 +52,9 @@ def test_french_last_n_periods(q: str, n: int, unit: str) -> None:
 
 
 @pytest.mark.slow
-def test_at_metro_on_an_account_with_no_metro_says_not_found(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """End to end on synthetic-A (no merchant called Metro): no answer for Transport."""
+def test_at_metro_on_an_account_with_no_metro_says_so(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """End to end on synthetic-A (no merchant called Metro): Transport answers, and the answer
+    says there is no merchant of that name (polish batch 1c; it was "not found" before)."""
     import shutil
     from datetime import date
     from pathlib import Path
@@ -69,7 +70,6 @@ def test_at_metro_on_an_account_with_no_metro_says_not_found(tmp_path) -> None: 
     conn = connect(tmp_path / "demo.db")
     asked = ask_offline("How much did I spend at Metro last month?",
                         Context(conn, "synthetic-A", date(2026, 10, 2), None))  # fmt: skip
-    assert asked.outcome.kind == "not_found"
-    text = headline(asked)
-    assert "Metro" in text or "metro" in text
-    assert "Transport" not in text
+    assert asked.outcome.kind == "answer"
+    assert "No merchant called metro; showing Transport instead." in asked.outcome.notes
+    assert "Transport" in headline(asked) or "transport" in headline(asked).lower()
