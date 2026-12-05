@@ -412,3 +412,33 @@ def test_a_floor_and_a_ceiling_count_the_right_rows(
     ctx = Context(build(tmp_path / "e.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
     out = run(parse(plan_for(question, ctx)), ctx)
     assert out.kind == "answer" and out.result.value == count
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I spend at least $40 on groceries last month?",
+    "How much did I spend at most $40 at metro last month?",
+    "Combien ai-je dépensé au moins 40 $ en épicerie le mois dernier ?",
+])  # fmt: skip
+def test_a_total_with_at_least_or_at_most_is_not_answered_over_every_row(
+    tmp_path: Path, question: str
+) -> None:
+    """Review round 6, B1: a "how much" total has no amount limit, so "at least / at most $X"
+    is not answered offline, never a total of every row presented as right."""
+    ctx = Context(build(tmp_path / "t.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    assert parse_question(question, ctx.merchant_names(), ctx.aliases()) is None
+
+
+@pytest.mark.parametrize(("question", "field"), [
+    ("Combien de transactions moins  de 40 $ le mois dernier ?", "max_dollars"),
+    ("Combien de transactions moins\u00a0de 40 $ le mois dernier ?", "max_dollars"),
+    ("List my grocery purchases of at  most $50 last month", "max_dollars"),
+    ("List my grocery purchases of at least  $50 last month", "min_dollars"),
+])  # fmt: skip
+def test_extra_spaces_do_not_change_an_amount_limit(
+    tmp_path: Path, question: str, field: str
+) -> None:
+    """Review round 6, B2: two spaces or a no-break space between the words read the same."""
+    ctx = Context(build(tmp_path / "s.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    step = plan_for(question, ctx)["steps"][0]
+    other = "min_dollars" if field == "max_dollars" else "max_dollars"
+    assert field in step and other not in step, step

@@ -337,13 +337,19 @@ MIN_WORDS = r"\b(smallest|plus petite?)\b"
 _DOLLARS = r"(?: de)?\s*(?:\$\s*\d|\d[\d.,]*\s*(?:\$|dollars?\b))"
 AT_MOST = rf"\b(?:under|below|less than|moins de)\b|\b(?:at most|au plus){_DOLLARS}"
 AT_LEAST = rf"\b(?:over|above|more than|plus de)\b|\b(?:at least|au moins){_DOLLARS}"
+BOUND = rf"\b(?:at most|au plus|at least|au moins){_DOLLARS}"
+
+
+def _typed(raw: str) -> str:
+    """The question as typed, lowercased, with runs of spaces (no-break ones too) made one."""
+    return " ".join(raw.casefold().split())
 
 
 def _limit(raw: str) -> str | None:
     """Which limit the amount is: "max_dollars", "min_dollars", or None. Read in the question as
     typed (lowercased), since "at most $X" needs its dollar sign; none of these words has an
     accent."""
-    typed = raw.casefold()
+    typed = _typed(raw)
     if re.search(AT_MOST, typed):
         return "max_dollars"
     if re.search(AT_LEAST, typed):
@@ -466,6 +472,10 @@ def _spending(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
     if not re.search(SPEND, q) and "$" not in raw:
+        return None
+    if re.search(BOUND, _typed(raw)):
+        # "how much did I spend at least $40 on groceries": a total has no amount limit here, so
+        # it is not answered (review round 6), never a total over every row as if it were right
         return None
     if re.search(VAGUE_PERIODS, q):
         return _ask("period")
