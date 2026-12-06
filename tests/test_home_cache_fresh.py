@@ -92,7 +92,6 @@ def test_home_follows_a_late_posting_at_once(own_db: Path) -> None:
     forecast.run()  # the same process: the Forecast page's cache is shared with Home's
     assert not forecast.exception
     assert card(home) != before
-    print("DEBUG", card(home), card(forecast))
     assert card(home) == card(forecast)
     text = "\n".join(str(m.value) for m in forecast.markdown)
     banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
