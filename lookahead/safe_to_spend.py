@@ -15,7 +15,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from lookahead.forecast.path import Forecast, build_forecast
+from lookahead.forecast.path import Forecast, build_forecast, everyday_spend_per_day
 from lookahead.forecast.scenario import ExtraItem, Scenario, SpendingChange, run_scenario
 from lookahead.forecast.start import HORIZON_DAYS
 
@@ -31,12 +31,15 @@ class SafeToSpend:
     first_day: date  # the window: first forecast day ...
     last_day: date  # ... to this day (inclusive)
     income_day: date | None  # the next expected income (the window ends the day before it)
-    usual_cents_per_day: int  # the forecast's own everyday spending, averaged over the window
+    usual_cents_per_day: int  # the forecast's everyday spending a day, as the Forecast page says it
     buffer_cents: int
     dip_by: date | None  # no safe amount: more than 20% of futures have dipped by this day
     futures: int
     start_balance_cents: int = 0  # the balance the forecast starts from
     capped: bool = False  # the search reached MAX_CENTS
+    # the forecast's everyday spending averaged over the window only: never shown; kept because
+    # the honesty check's "near the edge" is defined on it (DECISIONS.md, 2026-11-17)
+    window_usual_cents_per_day: int = 0
 
     @property
     def days(self) -> int:
@@ -147,12 +150,14 @@ def safe_to_spend_from(forecast: Forecast, buffer_cents: int | None = None) -> S
         last = min(last, first + timedelta(days=HORIZON_DAYS - 1))
     window = window_forecast(forecast, last, buffer_cents)
     assert window.inputs is not None
+    usual = everyday_spend_per_day(forecast)  # the Forecast page's figure (all forecast days)
     in_window = [d.spending_cents for d in forecast.days if first <= d.day <= last]
-    usual = round(sum(in_window) / len(in_window)) if in_window else 0
+    window_usual = round(sum(in_window) / len(in_window)) if in_window else 0
     cents, capped = largest_safe(window)
     dip = dip_day(forecast, last, buffer_cents) if cents is None else None
     return SafeToSpend(cents, first, last, income, usual, window.inputs.buffer_cents, dip,
-                       window.inputs.futures, forecast.start.balance_cents, capped)  # fmt: skip
+                       window.inputs.futures, forecast.start.balance_cents, capped,
+                       window_usual)  # fmt: skip
 
 
 def safe_to_spend(
@@ -165,6 +170,12 @@ def safe_to_spend(
     if forecast is None or forecast.inputs is None:
         return None
     return safe_to_spend_from(forecast, buffer_cents)
+
+
+def usual_per_day(s: SafeToSpend) -> str:
+    """The usual everyday spending a day in dollars and cents, as the Forecast page writes it
+    ("Everyday spending is about $43.19 a day"), so the two pages show the same number."""
+    return f"${s.usual_cents_per_day / 100:,.2f}"
 
 
 def exact_figure(s: SafeToSpend) -> str:
@@ -189,7 +200,7 @@ def sentence(s: SafeToSpend) -> str:
                 f"{before:%b} {before.day}, even with no everyday spending.")  # fmt: skip
     more = "or more " if s.capped else ""
     if s.plenty:
-        usual = f"${s.usual_cents_per_day / 100:,.0f}/day"
+        usual = f"{usual_per_day(s)}/day"
         return (f"Plenty of room: you could spend well above your usual {usual} {until} and stay "
                 f"above your {buffer} buffer (80% confidence, an estimate).")  # fmt: skip
     return (f"About ${s.dollars_per_day:,}/day {more}for everyday spending {until} keeps you "

@@ -67,7 +67,7 @@ def check_persona(persona_id: str) -> list[Record]:
             out.append({
                 "persona": persona_id, "archetype": db.persona.archetype,
                 "origin": origin.isoformat(), "days": s.days, "safe": s.cents_per_day,
-                "usual": s.usual_cents_per_day,
+                "usual": s.window_usual_cents_per_day,  # the near-edge rule's own definition
                 "actual": actual_everyday(db.conn, persona_id, s.first_day, s.last_day),
                 "stayed": all(b >= s.buffer_cents for b in realized),
                 "below_at_origin": s.start_balance_cents < s.buffer_cents,

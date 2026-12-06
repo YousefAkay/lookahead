@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from lookahead.db import connect
-from lookahead.forecast.path import build_forecast
+from lookahead.forecast.path import build_forecast, everyday_spend_per_day
 from lookahead.forecast.simulate import SpendingCut, run
 from lookahead.ingest.scotiabank import parse_export
 from lookahead.ingest.store import store_exports
@@ -113,6 +113,21 @@ def test_the_window_ends_the_day_before_the_next_expected_income(conn: sqlite3.C
     assert "estimate" in sentence(s)
 
 
+@pytest.mark.parametrize("account", ["synthetic-A", "synthetic-B", "synthetic-C"])
+def test_the_usual_spending_is_the_forecast_pages_figure(conn: sqlite3.Connection, account: str
+                                                         ) -> None:  # fmt: skip
+    """One daily spend on every page (polish batch 2): the card's usual spending is the Forecast
+    page's "Everyday spending is about $X a day", the average over all forecast days, not only the
+    days until the next income."""
+    f = forecast(conn, account)
+    s = safe_to_spend_from(f)
+    assert s.usual_cents_per_day == everyday_spend_per_day(f)
+    assert s.usual_cents_per_day == round(sum(d.spending_cents for d in f.days) / len(f.days))
+    # the honesty check keeps its own definition: the average over the window's days only
+    window = [d.spending_cents for d in f.days if s.first_day <= d.day <= s.last_day]
+    assert s.window_usual_cents_per_day == round(sum(window) / len(window))
+
+
 def test_no_income_expected_gives_a_30_day_window(conn: sqlite3.Connection) -> None:
     f = forecast(conn, "synthetic-C")  # irregular top-ups only: no income series
     assert next_income_day(f) is None
@@ -198,7 +213,7 @@ def test_far_above_the_usual_spending_reads_as_plenty_of_room() -> None:
     plenty = made(36_631, 4_074)
     assert plenty.plenty
     text = sentence(plenty)
-    assert text.startswith("Plenty of room: you could spend well above your usual $41/day")
+    assert text.startswith("Plenty of room: you could spend well above your usual $40.74/day")
     assert "80% confidence" in text and "$366" not in text  # no big daily figure up front
     assert exact_figure(plenty) == "Exact figure: about $366/day (80% confidence)."
     edge = made(3 * 4_074, 4_074)  # exactly 3 times: the figure leads

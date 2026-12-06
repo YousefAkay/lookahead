@@ -256,6 +256,13 @@ if sim is not None:
         st.metric("Chance below $0", f"{chance_text(sim.below_zero_probability)}",
                   f"{below_zero} of {sim.futures} simulated futures", delta_color="off",
                   delta_arrow="off")  # fmt: skip
+    # what the chance card is compared with (polish audit item 22)
+    st.markdown(
+        f'<p class="la-note">We warn when more than {round(PROBABILITY_THRESHOLD * 100)} in 100 '
+        "simulated futures dip below your buffer, or when the middle future's lowest balance "
+        "is below it.</p>",
+        unsafe_allow_html=True,
+    )
 
 # --- Safe to spend: the everyday spending a day that keeps 80% of futures above the buffer ---
 if sim is not None:

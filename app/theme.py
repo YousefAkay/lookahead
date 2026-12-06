@@ -40,8 +40,15 @@ from lookahead.demo import (
     visit_copy,
 )  # fmt: skip
 from lookahead.demo_mode import BANNER, enable_if_demo, is_demo
+from lookahead.forecast.start import HORIZON_DAYS
 from lookahead.recurring_store import Stored
-from lookahead.safe_to_spend import SafeToSpend, exact_figure, safe_to_spend, sentence
+from lookahead.safe_to_spend import (
+    SafeToSpend,
+    exact_figure,
+    safe_to_spend,
+    sentence,
+    usual_per_day,
+)
 from lookahead.ui import demo_db_path, synthetic_dir
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -1369,9 +1376,9 @@ def safe_to_spend_card(s: SafeToSpend | None) -> None:
                           f"${s.dollars_per_day:,}{more}/day", f"{window}, 80% confidence",
                           delta_color="off", delta_arrow="off")  # fmt: skip
         with right:
-            st.metric("Your usual everyday spending", f"${s.usual_cents_per_day / 100:,.0f}/day",
-                      "the forecast's estimate, same days", delta_color="off",
-                      delta_arrow="off")  # fmt: skip
+            st.metric("Your usual everyday spending", f"{usual_per_day(s)}/day",
+                      f"the forecast's average over the next {HORIZON_DAYS} days",
+                      delta_color="off", delta_arrow="off")  # fmt: skip
         small = f'<p class="la-note">{html.escape(exact_figure(s))}</p>' if s.plenty else ""
         st.markdown(
             f'<p style="margin: 0">{html.escape(sentence(s)).replace("$", "&#36;")}</p>{small}'

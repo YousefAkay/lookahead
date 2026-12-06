@@ -1131,7 +1131,11 @@ def test_forecast_page_shows_safe_to_spend_beside_the_usual_spending(isolated: P
         "No safe amount",
         "Plenty of room",
     )
-    assert re.fullmatch(r"\$[\d,]+/day", usual)
+    assert re.fullmatch(r"\$[\d,]+\.\d\d/day", usual)
+    # one daily spend (polish batch 2): the banner's "about $X a day" is the card's usual figure
+    banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
+    assert banner is not None and usual == f"{banner.group(1)}/day"
+    assert "We warn when more than 40 in 100 simulated futures dip below your buffer" in text
     assert "80% confidence" in text or "No safe amount" in text
     if afford == "Plenty of room":  # far above the usual: the exact figure only in small print
         assert "Plenty of room: you could spend well above your usual" in text

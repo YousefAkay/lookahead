@@ -11,6 +11,11 @@ Since 2026-11-28 the app's default forecaster is v3 (F + d, DECISIONS.md). The v
 stays as it was, now run with v1 selected (`V1_OPTIONS`): v1 must stay byte-identical.
 EXPECTED_V3 is the same dump with the default (v3), computed when v3 became the default
 (forecaster-v3-dev); a change meant to move it updates it in the same commit and says why.
+
+Polish batch 2-1 (2026-12-06) changed only what safe-to-spend shows as the usual spending (the
+Forecast page's figure) and kept the old window average in `window_usual_cents_per_day`. `old_repr`
+writes the result as it was written before, from that kept average, so both digests stay as they
+were: the forecast, the futures and the safe amount did not move.
 """
 
 import hashlib
@@ -24,6 +29,17 @@ SYNTHETIC = Path(__file__).resolve().parents[1] / "data" / "synthetic"
 AS_OF = (date(2026, 6, 30), date(2026, 7, 31), date(2026, 8, 14), date(2026, 9, 1), None)
 EXPECTED = "1a2f6cf0e917abd99852d094779b3e1a9656ea960dcc9a499832fdf10c03c821"
 EXPECTED_V3 = "c7b4894cde96730ba40703f8c6bf575529f55e270cd148a695c4a807935fe580"
+
+
+def old_repr(s) -> str:  # type: ignore[no-untyped-def]
+    """Safe-to-spend written as before polish batch 2-1: the usual spending averaged over the
+    window, and no field for it."""
+    from dataclasses import replace
+
+    text = repr(replace(s, usual_cents_per_day=s.window_usual_cents_per_day))
+    tail = f", window_usual_cents_per_day={s.window_usual_cents_per_day})"
+    assert text.endswith(tail)
+    return text[: -len(tail)] + ")"
 
 
 def dump(v1: bool = True) -> str:
@@ -49,7 +65,7 @@ def dump(v1: bool = True) -> str:
                 assert f is not None
                 days = [(d.day, d.balance_cents, d.spending_cents) for d in f.days]
                 out.append(repr((name, as_of, days, f.simulation)))
-                out.append(repr(safe_to_spend_from(f)))
+                out.append(old_repr(safe_to_spend_from(f)))
         conn.close()
     return "\n".join(out)
 
