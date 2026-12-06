@@ -22,6 +22,7 @@ from lookahead.ask import periods
 from lookahead.ask.match import Match, match, stored_aliases
 from lookahead.ask.plan import (
     FLOW_OF_KIND,
+    PERIOD_TYPO_WORDS,
     Aggregate,
     CannotAnswer,
     Clarify,
@@ -196,6 +197,10 @@ def _rows(step: Rows, ctx: Context, out: Outcome) -> RowSet:
     out.notes.extend(n for n in span.notes if n not in out.notes)
     if step.instead_of is not None:  # a category shown for a name: say so, never silently
         note = instead_note(step.instead_of, step.categories[0])
+        if note not in out.notes:
+            out.notes.append(note)
+    if step.period_closest_to is not None and step.period_word is not None:  # say so too
+        note = closest_note(step.period_closest_to, step.period_word, out.language)
         if note not in out.notes:
             out.notes.append(note)
     if step.closest_to is not None and not step.merchants:  # a misspelt category: say so
@@ -382,7 +387,7 @@ def _step(step: Any, ctx: Context, out: Outcome) -> Any:
     if isinstance(step, Clarify):
         if step.about == "did_you_mean":
             # only names that are a category or one of my merchants are ever shown
-            known = set(CATEGORIES) | set(ctx.merchant_names())
+            known = set(CATEGORIES) | set(ctx.merchant_names()) | set(PERIOD_TYPO_WORDS)
             if not all(o in known for o in step.options):
                 raise Stop("refused", Refusal("unsupported"))
             raise Stop("clarify", AskBack(step.about, options=tuple(step.options),

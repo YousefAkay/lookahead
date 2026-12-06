@@ -196,9 +196,27 @@ def instead_note(phrase: str, category: str) -> str:
     return f"No merchant called {phrase}; showing {category} instead."
 
 
+ENGLISH_MONTHS = (
+    "january february march april may june july august september october november december".split()
+)
+FRENCH_MONTHS = (
+    "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
+)
+PLAIN_FRENCH_MONTHS = {"fevrier": "février", "aout": "août", "decembre": "décembre"}
+ACCENTED = {"annee": "année", "annees": "années"}
+
+
 def shown_name(name: str, language: str) -> str:
-    """A category in the question's language (French names for a French question); a merchant
-    as it is."""
+    """A category in the question's language (French names for a French question); a month in
+    the question's language (English capitalized, French with its accents); a period word with
+    its accents; a merchant as it is."""
+    month = PLAIN_FRENCH_MONTHS.get(name, name)
+    for months in (ENGLISH_MONTHS, FRENCH_MONTHS):
+        if month in months:
+            i = months.index(month)
+            return FRENCH_MONTHS[i] if language == "fr" else ENGLISH_MONTHS[i].capitalize()
+    if name in ACCENTED:
+        return ACCENTED[name]
     return CATEGORY_FR.get(name, name) if language == "fr" else name
 
 
@@ -206,7 +224,7 @@ def closest_note(phrase: str, name: str, language: str) -> str:
     """Said whenever a misspelt word is read as the one name it is close to (polish batch 1c)."""
     if language == "fr":
         return f"Résultat pour {shown_name(name, language)} (le plus proche de « {phrase} »)."
-    return f"Showing {name} (closest match to '{phrase}')."
+    return f"Showing {shown_name(name, language)} (closest match to '{phrase}')."
 
 
 def did_you_mean(options: list[str], language: str) -> str:

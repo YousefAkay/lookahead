@@ -32,6 +32,7 @@ from typing import Any
 
 from lookahead.ask import typos
 from lookahead.ask.match import match, plain
+from lookahead.ask.plan import PERIOD_TYPO_WORDS
 
 # --- What the question's words were used for ---
 
@@ -972,6 +973,10 @@ def _typed_phrase(question: str, phrase: str) -> str:
 def _as_written(plan: dict[str, Any], question: str) -> None:
     """A misspelt word in the plan as I typed it, and the question's language for the notes."""
     for step in plan["steps"]:
+        period_typo = step.get("period_closest_to")
+        if period_typo is not None:
+            step["period_closest_to"] = _typed_phrase(question, period_typo)
+            plan["language"] = language_of(plain(question))
         closest = step.get("closest_to")
         if closest is not None:
             typed = _typed_phrase(question, closest)
@@ -983,6 +988,45 @@ def _as_written(plan: dict[str, Any], question: str) -> None:
             plan["language"] = language_of(plain(question))
 
 
+PERIOD_SPELLINGS = tuple((w, ("period", w)) for w in PERIOD_TYPO_WORDS)
+
+
+def _period_typo(q: str, names: list[str]) -> tuple[str, list[str]] | None:
+    """The first word that is no word the parser knows but a small typo of a month name or a
+    period word ("mnth", "septmber", "septembr"), and what it is close to. Numbers, limit
+    words and the words of my merchants' names are never read as one."""
+    known = GRAMMAR | NO_TYPO | set(WORD_CATEGORIES) | set(_name_words(plain(n) for n in names))
+    for word in q.split():
+        if word in known or any(ch.isdigit() for ch in word):
+            continue
+        found = typos.candidates(word, PERIOD_SPELLINGS)
+        if found:
+            # one candidate per meaning: "september" and "septembre" are one month, "semaine"
+            # and "semaines" one word; the one in the question's language is kept
+            french = language_of(q) == "fr"
+            meanings: dict[object, str] = {}
+            for _, w in sorted(found, key=lambda t: (t[1] in FRENCH_PERIOD) != french):
+                meanings.setdefault(_period_meaning(w), w)
+            return word, sorted(meanings.values())
+    return None
+
+
+FRENCH_PERIOD = frozenset(
+    "janvier fevrier avril juillet septembre octobre novembre decembre mois semaine semaines "
+    "annee annees".split()
+)
+SINGULAR = {"months": "month", "weeks": "week", "years": "year", "semaines": "semaine",
+            "annees": "annee", "mois": "month", "semaine": "week", "annee": "year"}  # fmt: skip
+
+
+def _period_meaning(word: str) -> object:
+    """What a month name or period word means: the month's number, or the English singular."""
+    if word in MONTHS:
+        return MONTHS[word]
+    singular = SINGULAR.get(word, word)
+    return SINGULAR.get(singular, singular)
+
+
 def _parse(
     q: str, question: str, names: list[str], aliases: Mapping[str, str] | None
 ) -> dict[str, Any] | None:
@@ -992,6 +1036,30 @@ def _parse(
         return {"steps": [{"op": "cannot_answer", "reason": "not_in_data"}]}
     if any(re.search(p, q) for p in NOT_OFFLINE):
         return None
+    checked = plain(re.sub(_THOUSANDS, "", question))
+    fix = _period_typo(q, names)
+    if fix is None:
+        return _shapes(q, question, checked, names, aliases)
+    # A misspelt month or period word: read as the word it is close to, and kept only when it
+    # ends up in the period of a question about my rows (so the answer can say so).
+    word, found = fix
+    swap = rf"\b{re.escape(word)}\b"
+    plan = _shapes(re.sub(swap, found[0], q, count=1), question,
+                   re.sub(swap, found[0], checked, count=1), names, aliases)  # fmt: skip
+    rows = [s for s in (plan or {"steps": []})["steps"] if s.get("op") == "rows"]
+    if not rows or "period" not in rows[0]:
+        return None
+    if len(found) > 1:
+        return {"steps": [{"op": "clarify", "about": "did_you_mean", "options": found}]}
+    rows[0]["period_closest_to"], rows[0]["period_word"] = word, found[0]
+    return plan
+
+
+def _shapes(
+    q: str, question: str, checked: str, names: list[str], aliases: Mapping[str, str] | None
+) -> dict[str, Any] | None:
+    """The first shape that fits, if it uses every word of `checked` (the question made plain,
+    with a misspelt period word already read)."""
     for shape in SHAPES:
         used: Counter[str] = Counter()
         token, asked = _USED.set(used), _OPTIONS.set(None)
@@ -1003,7 +1071,7 @@ def _parse(
             _OPTIONS.reset(asked)
         if plan is None:
             continue
-        if _answers(plan) and unused_words(question, used):
+        if _answers(plan) and unused_words(checked, used):
             return None  # fail closed: part of the question would be left out
         if options:  # a misspelt word close to several names: which one?
             return {"steps": [{"op": "clarify", "about": "did_you_mean", "options": options}]}

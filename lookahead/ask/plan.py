@@ -143,6 +143,15 @@ Phrase = Annotated[str, Field(min_length=1, max_length=MAX_PHRASE)]
 Name = Annotated[str, Field(pattern=NAME_PATTERN)]
 
 
+# Month names and period words a misspelt word can be read as (polish batch 1c), made plain.
+PERIOD_TYPO_WORDS: tuple[str, ...] = (
+    "january", "february", "march", "april", "june", "july", "august", "september", "october",
+    "november", "december", "janvier", "fevrier", "avril", "juillet", "septembre", "octobre",
+    "novembre", "decembre", "month", "months", "week", "weeks", "year", "years", "mois",
+    "semaine", "semaines", "annee", "annees",
+)  # fmt: skip
+PeriodWord = Literal[PERIOD_TYPO_WORDS]  # type: ignore[valid-type]
+
 # --- The building blocks ---
 
 
@@ -167,6 +176,9 @@ class Rows(Strict):
     # batch 1c): the category in `categories`, or the word itself in `merchants`, which the run
     # resolves the same way; the answer always says which name it used.
     closest_to: Phrase | None = None
+    # A misspelt month name or period word, read as `period_word` in `period`; the answer says so
+    period_closest_to: Phrase | None = None
+    period_word: PeriodWord | None = None  # type: ignore[valid-type]
 
     @model_validator(mode="after")
     def _range(self) -> "Rows":
@@ -182,6 +194,10 @@ class Rows(Strict):
             typo_category = not self.merchants and len(self.categories) == 1
             if not (typo_merchant or typo_category):
                 raise ValueError("closest_to needs one category, or itself as the one merchant")
+        if (self.period_closest_to is None) != (self.period_word is None):
+            raise ValueError("period_closest_to and period_word go together")
+        if self.period_closest_to is not None and self.period is None:
+            raise ValueError("period_closest_to needs a period")
         return self
 
 
@@ -512,6 +528,8 @@ def phrases(plan: Plan) -> list[str]:
                 out.append(step.instead_of)
             if step.closest_to and step.closest_to not in step.merchants:
                 out.append(step.closest_to)
+            if step.period_closest_to:
+                out.append(step.period_closest_to)
         elif isinstance(step, Recurring) and step.find:
             out.append(step.find)
         elif isinstance(step, WhatIf):

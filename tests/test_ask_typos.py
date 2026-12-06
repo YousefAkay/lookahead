@@ -2,8 +2,9 @@
 and always said. A word is compared (case and accents ignored) with the category words in English
 and French and with the account's merchant names: 1 change allowed up to 5 letters, 2 for longer
 words, the first letter the same, never under 4 letters. One candidate answers with a note; two
-or more ask "Did you mean X or Y?"; none is a word the parser did not use, so no answer. Numbers,
-amounts, dates and limit words are never read as typos. Made-up rows only."""
+or more ask "Did you mean X or Y?"; none is a word the parser did not use, so no answer. Month
+names and period words (English and French) are read the same way, only inside the period of a
+question about my rows; numbers, amounts and limit words never. Made-up rows only."""
 
 import sqlite3
 from datetime import date
@@ -116,13 +117,55 @@ def test_a_word_close_to_nothing_is_not_answered(ctx: Context, question: str) ->
 
 
 @pytest.mark.parametrize("question", [
-    "How much did I spend on groceries last mnth?",  # a period word
-    "How much did I spend on groceries in Septmber?",  # a month
     "How many purchases ovr $40 on groceries last month?",  # a limit word
     "How many purchases over $4O on groceries last month?",  # an amount
+    "Combien d'achats plu de 40 $ en épicerie le mois dernier ?",  # a French limit word
+    "What will my balance be at the end of the mnth?",  # a period word outside my rows
 ])  # fmt: skip
-def test_numbers_dates_and_limit_words_are_never_read_as_typos(ctx: Context, question: str) -> None:
+def test_numbers_and_limit_words_are_never_read_as_typos(ctx: Context, question: str) -> None:
     assert parse_question(question, ctx.merchant_names(), ctx.aliases()) is None
+
+
+@pytest.mark.parametrize(("question", "note"), [
+    ("How much did I spend on groceries last mnth?",
+     "Showing month (closest match to 'mnth')."),
+    ("How much did I spend on groceries in Septmber?",
+     "Showing September (closest match to 'Septmber')."),
+    ("Combien j'ai dépensé en épicerie en septembr ?",
+     "Résultat pour septembre (le plus proche de « septembr »)."),
+    ("Combien j'ai dépensé en épicerie le mios dernier ?",
+     "Résultat pour mois (le plus proche de « mios »)."),
+])  # fmt: skip
+def test_a_misspelt_month_or_period_word_is_answered_and_said(
+    ctx: Context, question: str, note: str
+) -> None:
+    """Polish batch 1c, third part: month names and period words in English and French, by the
+    same measure; "september" and "septembre" are one candidate (the same month)."""
+    asked = ask_offline(question, ctx)
+    assert asked.outcome is not None and asked.outcome.kind == "answer", question
+    assert asked.outcome.result.value == 6_000  # September's groceries
+    assert note in asked.outcome.notes
+    data = parse_question(question, ctx.merchant_names(), ctx.aliases())
+    assert data is not None
+    check_phrases(parse(data), question)  # the plan names the word I wrote
+
+
+def test_a_period_word_and_a_category_both_misspelt_get_two_notes(ctx: Context) -> None:
+    asked = ask_offline("How much did I spend on groceires in Septmber?", ctx)
+    assert asked.outcome is not None and asked.outcome.result.value == 6_000
+    assert "Showing Groceries (closest match to 'groceires')." in asked.outcome.notes
+    assert "Showing September (closest match to 'Septmber')." in asked.outcome.notes
+
+
+@pytest.mark.parametrize(("question", "asked_back"), [
+    ("How much did I spend on groceries in jule?", "Did you mean July or June?"),
+    ("Combien j'ai dépensé en épicerie en jule ?", "Vouliez-vous dire juillet ou juin ?"),
+])  # fmt: skip
+def test_a_word_close_to_two_months_asks_which(ctx: Context, question: str,
+                                               asked_back: str) -> None:  # fmt: skip
+    asked = ask_offline(question, ctx)
+    assert asked.outcome is not None and asked.outcome.kind == "clarify"
+    assert headline(asked) == asked_back
 
 
 def test_a_typo_with_a_category_beside_it_keeps_both(ctx: Context) -> None:
