@@ -65,9 +65,11 @@ GRAMMAR = frozenset(
     "is are be been am will would could can you please tell the a an of in on at to for from "
     "with by and so far total altogether overall all money there have has had go going goes "
     "purchase purchases transaction transactions payment payments expense expenses "
+    "order orders bill bills show which make bank lol "
     "combien j ai je de du des d le la les l mon ma mes en au aux a ce cet cette ci est c "
     "pour sur dans chez par et y il tout jusqu ici argent quel quelle quels quelles sont sera "
-    "serait ou achat achats paiement paiements suis alle allee went".split()
+    "serait ou achat achats paiement paiements suis alle allee went commande commandes "
+    "facture factures banque".split()
 )
 _THOUSANDS = r"(?<=\d)[ \u00a0,](?=\d{3}\b)"
 
@@ -411,9 +413,10 @@ SPEND = (
 # Words that say the money went out, and words that say it came in: each is used only when the
 # rows are that way, so "how much did I receive at the restaurant" is never a spending total.
 SPEND_OUT = (r"\b(spen[dt]|spending|spends|cost|costs|paid|pay|depense[sr]?|depensee?s?|paye|"
-             r"payes|coute|coutent|charged?|went to|buy|bought|achete|achetee?s?)\b")  # fmt: skip
-INCOME = (r"\b(earn(ed)?|receive[d]?|got paid|get paid|made|gagne|recu|income|revenus?|salaire|"
-          r"did i get|i got)\b")  # fmt: skip
+             r"payes|coute|coutent|charged?|went to|buy|bought|achete|achetee?s?|send|sent|envoye|"
+             r"blow|blew)\b")  # fmt: skip
+INCOME = (r"\b(did i get paid|got paid|get paid|earn(ed)?|receive[d]?|made|gagne|recu|income|"
+          r"revenus?|salaire|did i get|i got)\b")  # fmt: skip
 MAX_WORDS = (r"\b(largest|biggest|plus grosse?|plus gros|in one go)\b"
              r"|\bmost\b(?=.*\bin one go\b)")  # fmt: skip
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
@@ -686,7 +689,8 @@ def _spending(
                           {"op": "aggregate", "name": "answer", "source": "by_period",
                            "measure": "average"}]}  # fmt: skip
     which = find(r"\b(which|quel|quelle) (month|day|week|mois|jour|semaine)\b", q)
-    if which or find(r"\bday of the week\b|\bjour de la semaine\b", q):
+    of_week = find(r"\b(?:day )?of the week\b|\b(?:jour )?de la semaine\b", q)
+    if which or of_week:
         unit = which.group(2) if which else "day"
         by = {"month": "month", "mois": "month", "week": "week", "semaine": "week"}.get(
             unit, "weekday"
@@ -815,12 +819,14 @@ def _top(
 
 def _window(q: str) -> dict[str, Any] | None:
     """The end of a forecast window; the next 30 days or the next month is the whole forecast."""
-    if find(r"\bnext (30 days|month)\b|\b(30|trente) (prochains )?jours\b|\bmois prochain\b",
-            q):  # fmt: skip
+    if find(r"\b(?:(?:over|in|within|during) )?(?:the )?next (30 days|month)\b|"
+            r"\b(30|trente) (prochains )?jours\b|\bmois prochain\b", q):  # fmt: skip
         return None
     until = day_of(q)
     if until is None and find(r"\bthis month\b|\bce mois\b", q):
         until = {"kind": "end_of_month"}
+    if until is not None:
+        find(r"\b(before|until|avant)\b", q)
     return until
 
 
@@ -836,7 +842,7 @@ def _forecast(
     if re.search(dip, q) and re.search(below, q):
         find(dip, q)
         find(below, q)
-        find(r"\b(dip|fall|drop|passer|tomber)\b", q)
+        find(r"\b(dip|fall|drop|passer|tomber|balance|solde|goes|go)\b", q)
         step: dict[str, Any] = {"op": "forecast", "name": "answer", "measure": "chance_below"}
         if find(r"\b(zero|0|negative|overdraft|negatif|zero dollars?)\b", q):
             step["below"] = {"dollars": 0}
@@ -850,10 +856,10 @@ def _forecast(
         if until is not None:
             step["until"] = until
         return {"steps": [step]}
-    lowest = r"\b(lowest|minimum|plus bas|how low)\b"
+    lowest = r"\b(lowest( point)?|minimum|plus bas|how low)\b"
     if re.search(lowest, q) and re.search(r"\b(balance|solde)\b", q):
         find(lowest, q)
-        find(r"\b(balance|solde)\b", q)
+        find(r"\b(balance|solde|get|be)\b", q)
         step = {"op": "forecast", "name": "answer", "measure": "lowest"}
         until = _window(q)
         if until is not None:
@@ -875,6 +881,11 @@ def _budget(
 ) -> dict[str, Any] | None:
     if not find(r"\bbudgets?\b", q):
         return None
+    find(
+        r"\b(on track|status|looking|look|go over|going over|blow|this month|ce mois( ci)?|"
+        r"ou en est|en est)\b",
+        q,
+    )
     step: dict[str, Any] = {"op": "budget", "name": "answer"}
     category = _category(q)
     if category is not None:
@@ -887,6 +898,11 @@ def _safe(
 ) -> dict[str, Any] | None:
     if find(r"\bsafe(ly)? to spend\b|\bhow much can i (safely )?spend\b|\bcombien (puis je|"
             r"je peux) depenser\b|\bdepenser sans risque\b", q):  # fmt: skip
+        find(
+            r"\b(per day|a day|par jour|until payday|jusqu a la paie|without going (under|below) "
+            r"my (safety )?buffer|sans passer sous (mon|le) coussin)\b",
+            q,
+        )
         return {"steps": [{"op": "safe_to_spend", "name": "answer"}]}
     return None
 
@@ -902,6 +918,8 @@ def _recurring(
             return None
         find(listing, q)
         direction = "in" if find(r"\b(deposits?|income|revenus?)\b", q) else "out"
+        if direction == "in":
+            find(r"\b(get|receive|recois)\b", q)
         return {"steps": [{"op": "recurring", "name": "answer", "direction": direction}]}
     when = r"\b(next|when|usually|usual|prochain|quand)\b"
     if re.search(when, q):
