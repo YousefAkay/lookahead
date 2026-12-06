@@ -39,6 +39,7 @@ from lookahead.ask.words import (
     closest_note,
     did_you_mean,
     instead_note,
+    period_note,
     plan_words,
 )
 from lookahead.taxonomy import CATEGORIES
@@ -200,7 +201,7 @@ def _rows(step: Rows, ctx: Context, out: Outcome) -> RowSet:
         if note not in out.notes:
             out.notes.append(note)
     if step.period_closest_to is not None and step.period_word is not None:  # say so too
-        note = closest_note(step.period_closest_to, step.period_word, out.language)
+        note = period_note(step.period_closest_to, step.period_word, out.language)
         if note not in out.notes:
             out.notes.append(note)
     if step.closest_to is not None and not step.merchants:  # a misspelt category: say so

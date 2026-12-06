@@ -67,6 +67,15 @@ def plan_for(question: str, ctx: Context) -> dict[str, Any]:
     return data
 
 
+def not_found(question: str, ctx: Context) -> None:
+    """A question the parser understood whole, naming after "at" / "chez" a shop that is not in
+    my data: the answer is "No merchant like ... in your data" (never a total of other rows)."""
+    data = plan_for(question, ctx)
+    assert data["steps"][0].get("merchants"), data
+    out = run(parse(data), ctx)
+    assert out.kind == "not_found", (question, out.kind)
+
+
 def not_answered(question: str, ctx: Context) -> None:
     """Fail closed: no plan, so the page says "I can't answer that yet." (never a total or list
     that leaves part of the question out)."""
@@ -198,9 +207,9 @@ NEITHER = (  # a name that is no merchant and no category word
 
 
 @pytest.mark.parametrize("question", NEITHER)
-def test_neither_a_merchant_nor_a_category_is_not_answered(tmp_path: Path, question: str) -> None:
-    """A word the parser does not recognise is never answered for (it was "not found" before)."""
-    not_answered(question, Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+def test_neither_a_merchant_nor_a_category_is_not_found(tmp_path: Path, question: str) -> None:
+    """A shop not in my data, in a question otherwise understood: "not found", as on main."""
+    not_found(question, Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 BOTH = (  # a category and "at / chez X" in one question
@@ -246,11 +255,11 @@ def test_a_category_with_no_such_merchant_says_at_x_was_not_used(
     "How much did I spend on groceries at Lumenwick last month?",
     "Combien j'ai dépensé en épicerie chez lumenwick le mois dernier ?",
 ])  # fmt: skip
-def test_a_category_with_an_unknown_name_after_at_is_not_answered(
+def test_a_category_with_an_unknown_name_after_at_is_not_found(
     tmp_path: Path, question: str
 ) -> None:
-    """ "lumenwick" is no merchant and no category word: not answered, even with a category."""
-    not_answered(question, Context(build(tmp_path / "u.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+    """ "lumenwick" is no merchant and no category word: not found, never the category alone."""
+    not_found(question, Context(build(tmp_path / "u.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 def test_a_spelling_joined_to_a_merchant_counts_as_that_merchant(tmp_path: Path) -> None:
@@ -265,9 +274,10 @@ def test_a_spelling_joined_to_a_merchant_counts_as_that_merchant(tmp_path: Path)
     assert asked.outcome is not None and asked.outcome.kind == "answer"
     assert asked.outcome.result.value == 4_200  # Quorvel Market's groceries
     assert not any("No merchant called" in n for n in asked.outcome.notes)
-    # without the joined spellings "qvl mkt" is a name the parser does not know: not answered
-    assert parse_question("How much did I spend on groceries at qvl mkt last month?",
-                          ["Quorvel Market"]) is None  # fmt: skip
+    # without the joined spellings "qvl mkt" is a shop the parser does not know: not found
+    data = parse_question("How much did I spend on groceries at qvl mkt last month?",
+                          ["Quorvel Market"])  # fmt: skip
+    assert data is not None and data["steps"][0]["merchants"] == ["qvl mkt"]
 
 
 @pytest.mark.parametrize("question", [
@@ -276,10 +286,10 @@ def test_a_spelling_joined_to_a_merchant_counts_as_that_merchant(tmp_path: Path)
     "Combien j'ai dépensé en épicerie chez moi le mois dernier ?",
     "Combien j'ai dépensé chez moi en épicerie le mois dernier ?",
 ])  # fmt: skip
-def test_words_after_at_that_name_nothing_are_not_answered(tmp_path: Path, question: str) -> None:
-    """ "at night", "at home", "chez moi" name no merchant: the parser does not use them, so it
-    does not answer (no word list of such words: anything unused is enough)."""
-    not_answered(question, Context(build(tmp_path / "w.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+def test_words_after_at_that_name_nothing_are_not_found(tmp_path: Path, question: str) -> None:
+    """ "at night", "at home", "chez moi" name no merchant: read as a shop name that is not in my
+    data, so "not found" (no word list of such words), never the category's total."""
+    not_found(question, Context(build(tmp_path / "w.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 def test_at_least_is_not_a_name(tmp_path: Path) -> None:
@@ -314,9 +324,9 @@ def test_a_merchant_called_like_such_a_word_is_still_found(tmp_path: Path) -> No
     "List my purchases at Home Depot last month",
     "How many purchases of at least $40 at lumenwick last month?",
 ])  # fmt: skip
-def test_an_unknown_store_is_not_answered(tmp_path: Path, question: str) -> None:
+def test_an_unknown_store_is_not_found(tmp_path: Path, question: str) -> None:
     """Review R1: a name that is no merchant is never answered as a count or list of all rows."""
-    not_answered(question, Context(build(tmp_path / "d.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+    not_found(question, Context(build(tmp_path / "d.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 def test_at_least_then_a_category_word_after_at_keeps_the_note(tmp_path: Path) -> None:
@@ -345,14 +355,18 @@ def test_an_amount_in_words_after_at_least_still_reads_the_later_name(tmp_path: 
 @pytest.mark.parametrize("question", [
     "How many purchases over $20 at night last month?",
     "List my purchases chez moi le mois dernier",
-    "How many purchases over $20 at the end of the month?",
 ])  # fmt: skip
-def test_a_filler_at_with_nothing_else_to_count_is_not_answered_over_all_rows(
+def test_a_filler_at_with_nothing_else_to_count_is_not_counted_over_all_rows(
     tmp_path: Path, question: str
 ) -> None:
-    """Review round 3, N2: "at night" is not used, so no answer, never a count or list of every
-    row."""
-    not_answered(question, Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+    """Review round 3, N2: "at night" is a shop name not in my data, so "not found", never a
+    count or list of every row."""
+    not_found(question, Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+def test_the_end_of_the_month_is_not_answered(tmp_path: Path) -> None:
+    ctx = Context(build(tmp_path / "e.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    not_answered("How many purchases over $20 at the end of the month?", ctx)
 
 
 @pytest.mark.parametrize(("question", "field", "category"), [
@@ -575,3 +589,69 @@ def test_a_month_after_in_stays_the_period(tmp_path: Path, question: str) -> Non
     ctx = Context(build(tmp_path / "s.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
     rows = plan_for(question, ctx)["steps"][0]
     assert rows["period"] == {"kind": "named_month", "month": 9}
+
+
+@pytest.mark.parametrize("question", [
+    "How much money do I have in total?",
+    "How much money do I have?",
+    "What's my balance?",
+    "Combien d'argent j'ai en tout ?",
+    "Combien d'argent j'ai ?",
+    "C'est quoi mon solde ?",
+    "How much money went in last month?",
+])  # fmt: skip
+def test_a_balance_or_a_total_with_no_direction_is_not_answered(
+    tmp_path: Path, question: str
+) -> None:
+    """Review round 9, B1: these ask for a balance (offline Ask has no current-balance answer) or
+    for money in, never for a total of spending; "much", "money", "have" and "went" are no
+    grammar words, and a total needs a money in / out word, a purchase word, a category or a
+    merchant."""
+    not_answered(question, Context(build(tmp_path / "b.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize("question", [
+    "How much and how often did I spend at Metro?",
+    "How much did I spend at Metro and how many times?",
+    "Combien et combien de fois j'ai dépensé chez Metro ?",
+])  # fmt: skip
+def test_how_much_with_how_often_is_not_answered(tmp_path: Path, question: str) -> None:
+    """Review round 9, B2: a total and a count in one question; never the count alone."""
+    rows = TRANSPORT_ROWS + METRO_STORE
+    not_answered(question, Context(build(tmp_path / "o.db", rows), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize(("question", "value"), [
+    ("What was my average grocery purchase last month?", 6_000),
+    ("Quelle est ma dépense moyenne en épicerie le mois dernier ?", 6_000),
+])  # fmt: skip
+def test_an_average_purchase_last_month_is_per_purchase(
+    tmp_path: Path, question: str, value: int
+) -> None:
+    """Review round 9, B3: the "month" of "last month" is the period's, so the average is per
+    purchase ($84 + $36 over 2), not one month's total called an average."""
+    rows = TRANSPORT_ROWS[:2] + [("2026-09-05", -8_400, "Quorvel Market", "Groceries"),
+                                 ("2026-09-25", -3_600, "Quorvel Market", "Groceries")]  # fmt: skip
+    ctx = Context(build(tmp_path / "a.db", rows), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    assert [s["op"] for s in data["steps"]] == ["rows", "aggregate"]
+    out = run(parse(data), ctx)
+    assert out.result.value == value
+
+
+def test_an_average_per_month_still_groups_by_month(tmp_path: Path) -> None:
+    ctx = Context(build(tmp_path / "g.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    data = plan_for("How much do I spend per month on groceries on average?", ctx)
+    assert [s["op"] for s in data["steps"]] == ["rows", "group", "aggregate"]
+    assert data["steps"][1]["by"] == "month"
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I spend at Costco last month?",
+    "Combien j'ai dépensé chez Provigo le mois dernier ?",
+    "How much did I spend on groceries at Costco last month?",
+])  # fmt: skip
+def test_a_shop_not_in_my_data_is_not_found(tmp_path: Path, question: str) -> None:
+    """His decision (round 9): a question understood whole that names a shop not in my data is
+    "not found", as the 1c spec said; only a word the parser did not use means no answer."""
+    not_found(question, Context(build(tmp_path / "s.db", TRANSPORT_ROWS), ACCOUNT, TODAY))

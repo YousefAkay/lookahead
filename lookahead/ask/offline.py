@@ -61,13 +61,18 @@ def find(pattern: str, text: str) -> re.Match[str] | None:
 # pronouns, articles, helper verbs, prepositions (their object is checked on its own) and "in
 # total"-type words that leave a total unchanged. Anything else must be used by the plan.
 GRAMMAR = frozenset(
-    "how much many what whats s did do does done doing i ive ve im m me my mine myself was were "
+    "how many what whats s did do does done doing i ive ve im m me my mine myself was were "
     "is are be been am the a an of in on at to for from with by and so far total altogether "
-    "overall all money there have has had show which lol "
+    "overall all there show which lol "
     "combien j ai je de du des d le la les l mon ma mes en au aux a ce cet cette ci est c "
-    "pour sur dans chez par et y il tout jusqu ici argent quel quelle quels quelles sont "
-    "ou suis alle allee went".split()
+    "pour sur dans chez par et y il tout jusqu ici quel quelle quels quelles sont "
+    "ou suis alle allee".split()
 )
+# "How much (money)": an amount; read by the shapes that answer one, never by a count.
+AMOUNT_WORDS = r"\b(how much|so much|money|argent)\b"
+# "have" as a helper verb only ("how much have I spent"), never "how much money do I have".
+HAVE_SPENT = (r"\b(have|has|had)\b(?=(?: \w+)? (spent|paid|earned|received|made|bought|got|"
+              r"cost|charged|sent)\b)")  # fmt: skip
 # Asking politely changes nothing: "can you tell me", "please".
 POLITE = r"\b(?:can|could|would) you(?: please)?(?: tell me)?\b|\bplease\b|\btell me\b"
 # Words that name a purchase: used by the shapes that read rows ("my biggest order").
@@ -637,8 +642,13 @@ def _subject(
             use(named)
             return _category(around), named, None, None
         own = WORD_CATEGORIES.get(named)
-        if own is None:  # a small typo of a name, or not answered
-            return _read_typo(named, names, around)
+        if own is None:
+            if _typo(named, names) is None:
+                # no merchant, category or close spelling: a shop not in my data, so the run
+                # answers "No merchant like ... in your data" (as the original 1c spec said)
+                use(named)
+                return _category(around), named, None, None
+            return _read_typo(named, names, around)  # a small typo of a name
         # a category word that is no merchant of mine: the category said beside it, else its own
         # category, and the answer says which ("on groceries at metro": Groceries)
         use(named)
@@ -690,9 +700,14 @@ def _spending(
         return _ask("subject")
     if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
         return _ask("subject")
+    if (category is None and merchant is None and not re.search(SPEND_OUT, q)
+            and not re.search(INCOME, q) and not re.search(PURCHASE_NOUNS, q)):  # fmt: skip
+        # "How much money do I have in total?": no money in or out, nothing named (review B1)
+        return None
     income = bool(re.search(INCOME, q)) and category in (None, "Income") and merchant is None
     rows = _rows(category, merchant, period, "in" if income else "out", instead, closest)
     _row_words(q, rows)
+    find(HAVE_SPENT, q)
     if income and category is None:
         rows["kinds"] = ["income"]
     if category is None and merchant is None and not income and period is None:
@@ -701,9 +716,12 @@ def _spending(
             return None
     find(r"\b(in total|altogether|en tout|overall|so far|jusqu ici|everything)\b", q)
     if find(r"\b(average|moyenne|on average|en moyenne)\b", q):
-        weekly = find(r"\b(weekly|a week|per week|par semaine|week|semaine)\b", q)
+        find(AMOUNT_WORDS, q)
+        # "per month" / "per week" in the words left once the period is taken out: the "month"
+        # of "last month" is the period's, never "an average per month" (review B3)
+        weekly = find(r"\b(weekly|a week|per week|par semaine|week|semaine)\b", rest)
         by = "week" if weekly else "month"
-        if not find(r"\b(monthly|a month|per month|par mois|month|mois)\b", q) and by == "month":
+        if not find(r"\b(monthly|a month|per month|par mois|month|mois)\b", rest) and by == "month":
             return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                                      "measure": "average"}]}  # fmt: skip
         return {"steps": [rows, {"op": "group", "name": "by_period", "source": "rows", "by": by},
@@ -726,15 +744,22 @@ def _spending(
     if g:
         by = BY.get(g.group(1) or "month", "month")
         measure = "count" if find(r"\bhow many\b|\bcombien de\b", q) else "sum"
+        if measure == "sum":
+            find(AMOUNT_WORDS, q)
+        elif re.search(AMOUNT_WORDS, q):
+            return None
         return {"steps": [rows, {"op": "group", "name": "answer", "source": "rows", "by": by,
                                  "measure": measure}]}  # fmt: skip
     measure = "sum"
     if find(COUNT_WORDS, q):
         measure = "count"
+        if re.search(AMOUNT_WORDS, q) or re.search(r"\bcombien\b(?! de\b| d\b)", q):
+            return None  # "how much and how often": a total and a count (review B2)
     elif find(MAX_WORDS, q):
         measure = "max"
     elif find(MIN_WORDS, q):
         measure = "min"
+    find(AMOUNT_WORDS, q)
     return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                              "measure": measure}]}  # fmt: skip
 
@@ -898,7 +923,8 @@ def _forecast(
         if day is None:
             return None
         find(have, q)
-        find(r"\b(will|be|going to be|sera|serait)\b", q)
+        find(r"\b(will|be|going to be|sera|serait|have)\b", q)
+        find(AMOUNT_WORDS, q)
         return {"steps": [{"op": "forecast", "name": "answer", "measure": "balance_on",
                            "on": day}]}  # fmt: skip
     return None
@@ -914,6 +940,7 @@ def _budget(
         r"this month|ce mois( ci)?|ou en est|en est|am i going|going)\b",
         q,
     )
+    find(AMOUNT_WORDS, q)
     step: dict[str, Any] = {"op": "budget", "name": "answer"}
     category = _category(q)
     if category is not None:
@@ -927,6 +954,7 @@ def _safe(
     if find(r"\bsafe(ly)? to spend\b|\bhow much can i (safely )?spend\b|\bcombien (puis je|"
             r"je peux) depenser\b|\bdepenser sans risque\b", q):  # fmt: skip
         find(r"\b(can|puis|peux)\b", q)
+        find(AMOUNT_WORDS, q)
         find(
             r"\b(per day|a day|par jour|until payday|jusqu a la paie|without going (under|below) "
             r"my (safety )?buffer|sans passer sous (mon|le) coussin)\b",
@@ -955,6 +983,7 @@ def _recurring(
         merchant = use_merchant(q, names)
         if merchant is not None:
             find(when, q)
+            find(AMOUNT_WORDS, q)  # "how much is it usually": the answer shows its usual amount
             find(
                 r"\b(payment|paiement|charge|bill|facture|due|come out|comes out|"
                 r"is it|arrive)\b",

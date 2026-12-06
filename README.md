@@ -116,7 +116,8 @@ was 5. What I have to disclose:
   category word). Later the same day and on 2026-12-05/06 I changed how it reads a name after
   "at" or "chez" (looked up in the account's merchants whatever its letter case; when the answer
   is for a category instead, it says so), made it fail closed (a question with any word it did
-  not use, such as a person, a limit or an unknown name, is not answered), and made it read
+  not use, such as a person or a limit, is not answered; a shop not in my data is still "not
+  found"), and made it read
   small typos in category, merchant and month names, always saying which name it used. These
   numbers are from before all of those fixes, and it was not scored again.
 - On the development questions the LLM scored 98% (147 of 150). I flagged that as too good, since

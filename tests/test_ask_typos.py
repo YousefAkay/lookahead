@@ -106,14 +106,23 @@ def test_a_word_close_to_two_names_asks_which(ctx: Context, question: str,
 @pytest.mark.parametrize("question", [
     "How much did I spend on zorblax last month?",
     "Combien j'ai dépensé en zorblax le mois dernier ?",
-    "How much did I spend at zorblax last month?",
-    "How much did I spend at home last month?",  # 1 letter from "phone", but not its first
     "How much did I pay to Sam last month?",  # under 4 letters: never a typo
 ])  # fmt: skip
 def test_a_word_close_to_nothing_is_not_answered(ctx: Context, question: str) -> None:
     """The fail-closed refusal: "I can't answer that yet.", never "no data" for an unknown word."""
     assert parse_question(question, ctx.merchant_names(), ctx.aliases()) is None
     assert headline(ask_offline(question, ctx)) == "I can't answer that yet."
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I spend at zorblax last month?",
+    "How much did I spend at home last month?",  # 1 letter from "phone", but not its first
+])  # fmt: skip
+def test_a_shop_name_close_to_nothing_is_not_found(ctx: Context, question: str) -> None:
+    """His decision (round 9): after "at" / "chez", a name close to no category or merchant is
+    a shop not in my data: "not found", never read as another name."""
+    asked = ask_offline(question, ctx)
+    assert asked.outcome is not None and asked.outcome.kind == "not_found"
 
 
 @pytest.mark.parametrize("question", [
@@ -128,13 +137,13 @@ def test_numbers_and_limit_words_are_never_read_as_typos(ctx: Context, question:
 
 @pytest.mark.parametrize(("question", "note"), [
     ("How much did I spend on groceries last mnth?",
-     "Showing month (closest match to 'mnth')."),
+     "Read 'mnth' as 'month'."),
     ("How much did I spend on groceries in Septmber?",
-     "Showing September (closest match to 'Septmber')."),
+     "Read 'Septmber' as 'September'."),
     ("Combien j'ai dépensé en épicerie en septembr ?",
-     "Résultat pour septembre (le plus proche de « septembr »)."),
+     "Lu « septembr » comme « septembre »."),
     ("Combien j'ai dépensé en épicerie le mios dernier ?",
-     "Résultat pour mois (le plus proche de « mios »)."),
+     "Lu « mios » comme « mois »."),
 ])  # fmt: skip
 def test_a_misspelt_month_or_period_word_is_answered_and_said(
     ctx: Context, question: str, note: str
@@ -154,7 +163,7 @@ def test_a_period_word_and_a_category_both_misspelt_get_two_notes(ctx: Context) 
     asked = ask_offline("How much did I spend on groceires in Septmber?", ctx)
     assert asked.outcome is not None and asked.outcome.result.value == 6_000
     assert "Showing Groceries (closest match to 'groceires')." in asked.outcome.notes
-    assert "Showing September (closest match to 'Septmber')." in asked.outcome.notes
+    assert "Read 'Septmber' as 'September'." in asked.outcome.notes
 
 
 @pytest.mark.parametrize(("question", "asked_back"), [

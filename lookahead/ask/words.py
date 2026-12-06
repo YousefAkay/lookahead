@@ -227,6 +227,13 @@ def closest_note(phrase: str, name: str, language: str) -> str:
     return f"Showing {shown_name(name, language)} (closest match to '{phrase}')."
 
 
+def period_note(phrase: str, word: str, language: str) -> str:
+    """Said when a misspelt month or period word is read as the one it is close to."""
+    if language == "fr":
+        return f"Lu « {phrase} » comme « {shown_name(word, language)} »."
+    return f"Read '{phrase}' as '{shown_name(word, language)}'."
+
+
 def did_you_mean(options: list[str], language: str) -> str:
     """Asked when a misspelt word is close to two or more names."""
     shown = [shown_name(o, language) for o in options]

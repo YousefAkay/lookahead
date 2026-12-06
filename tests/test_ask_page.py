@@ -119,6 +119,15 @@ def test_anything_else_gets_the_honest_refusal_with_examples(isolated: Path) -> 
 @pytest.mark.parametrize("question", [
     "How much did I spend at Zzyzx Emporium last month?",
     "How much did I spend on groceries at Lumenwick last month?",
+])  # fmt: skip
+def test_a_shop_not_in_the_data_is_not_found(isolated: Path, question: str) -> None:
+    """His decision (round 9): a question understood whole that names a shop not in the data says
+    so, never the generic refusal and never a total of other rows."""
+    answer = answer_of(asked(question))
+    assert answer != "I can't answer that yet." and "$" not in answer, answer
+
+
+@pytest.mark.parametrize("question", [
     "How much did I pay to Sam at the cinema last month?",
     "Combien j'ai reçu de Sam au restaurant ?",
 ])  # fmt: skip
