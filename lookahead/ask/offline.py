@@ -61,15 +61,18 @@ def find(pattern: str, text: str) -> re.Match[str] | None:
 # pronouns, articles, helper verbs, prepositions (their object is checked on its own) and "in
 # total"-type words that leave a total unchanged. Anything else must be used by the plan.
 GRAMMAR = frozenset(
-    "how many what whats s did do does done doing i ive ve im m me my mine myself was were "
-    "is are be been am the a an of in on at to for from with by and so far total altogether "
-    "overall all there show which lol "
-    "combien j ai je de du des d le la les l mon ma mes en au aux a ce cet cette ci est c "
-    "pour sur dans chez par et y il tout jusqu ici quel quelle quels quelles sont "
-    "ou suis alle allee".split()
+    "how what whats s do does i ive ve im m me my myself is are be am the a an of in on at to "
+    "for from with which lol "
+    "j ai je de du des d le la les l mon ma mes en au aux a est c pour sur dans chez quel "
+    "quelle quels quelles sont suis".split()
 )
 # "How much (money)": an amount; read by the shapes that answer one, never by a count.
-AMOUNT_WORDS = r"\b(how much|so much|money|argent)\b"
+AMOUNT_WORDS = r"\b(how much|so much|money|argent)\b|\bcombien\b(?! de fois\b)"
+# A question for an amount, which a count cannot answer ("how much and how often").
+AMOUNT_ASKED = r"\b(how much|so much)\b|\bcombien\b(?! de\b| d\b)"
+# "there", "y", "ici" name a place said earlier: which one? (never "is there", "il y a",
+# "jusqu'ici")
+PLACE_POINTERS = r"(?<!\bis )\bthere\b|(?<!\bil )\by\b(?! a\b)|(?<!\bjusqu )\bici\b"
 # "have" as a helper verb only ("how much have I spent"), never "how much money do I have".
 HAVE_SPENT = (r"\b(have|has|had)\b(?=(?: \w+)? (spent|paid|earned|received|made|bought|got|"
               r"cost|charged|sent)\b)")  # fmt: skip
@@ -449,7 +452,8 @@ def _row_words(q: str, rows: dict[str, Any]) -> None:
     if rows.get("categories") == ["Fees & interest"]:
         find(r"\b(bank|banque)\b", q)
     if rows["direction"] == "out":
-        find(r"\b(did i go|go|goes)\b", q)
+        find(r"\b(did i go|go|goes|went|suis alle|alle|allee)\b", q)
+    find(r"\b(did|was|were)\b", q)
 
 
 # An amount as a limit: "at most $40" is a ceiling, "at least $40" a floor (polish batch 1c review:
@@ -698,7 +702,11 @@ def _spending(
     category, merchant, instead, closest = subject
     if merchant is not None and merchant in VAGUE_SUBJECTS:
         return _ask("subject")
-    if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
+    if (
+        category is None
+        and merchant is None
+        and (re.search(r"\b(it|that|ca)\b", q) or re.search(PLACE_POINTERS, q))
+    ):
         return _ask("subject")
     if (category is None and merchant is None and not re.search(SPEND_OUT, q)
             and not re.search(INCOME, q) and not re.search(PURCHASE_NOUNS, q)):  # fmt: skip
@@ -714,7 +722,8 @@ def _spending(
         gate = TOTAL_WORDS + "|" + MAX_WORDS + "|" + MIN_WORDS
         if not re.search(gate, q) and not _OPTIONS.get():
             return None
-    find(r"\b(in total|altogether|en tout|overall|so far|jusqu ici|everything)\b", q)
+    find(r"\b(in total|altogether|en tout|au total|overall|so far|jusqu ici|everything|total)\b",
+         q)  # fmt: skip
     if find(r"\b(average|moyenne|on average|en moyenne)\b", q):
         find(AMOUNT_WORDS, q)
         # "per month" / "per week" in the words left once the period is taken out: the "month"
@@ -734,6 +743,7 @@ def _spending(
         by = {"month": "month", "mois": "month", "week": "week", "semaine": "week"}.get(
             unit, "weekday"
         )
+        find(AMOUNT_WORDS, q)
         order = "lowest" if find(r"\b(least|moins)\b", q) else "highest"
         if order == "highest":
             find(r"\b(most|le plus)\b", q)
@@ -743,18 +753,20 @@ def _spending(
     g = find(GROUP, q)
     if g:
         by = BY.get(g.group(1) or "month", "month")
+        find(r"\bshow( me)?\b", q)  # "show my spending by category": the breakdown is shown
         measure = "count" if find(r"\bhow many\b|\bcombien de\b", q) else "sum"
         if measure == "sum":
             find(AMOUNT_WORDS, q)
-        elif re.search(AMOUNT_WORDS, q):
+        elif re.search(AMOUNT_ASKED, q):
             return None
         return {"steps": [rows, {"op": "group", "name": "answer", "source": "rows", "by": by,
                                  "measure": measure}]}  # fmt: skip
     measure = "sum"
     if find(COUNT_WORDS, q):
         measure = "count"
-        if re.search(AMOUNT_WORDS, q) or re.search(r"\bcombien\b(?! de\b| d\b)", q):
+        if re.search(AMOUNT_ASKED, q):
             return None  # "how much and how often": a total and a count (review B2)
+        find(r"\b(money|argent)\b", q)  # "how many times did I spend money at Metro"
     elif find(MAX_WORDS, q):
         measure = "max"
     elif find(MIN_WORDS, q):
@@ -862,6 +874,8 @@ def _top(
         find(r"\b(categories|category|categorie|categories de depenses)\b", q)
     period, _ = period_of(q)
     _direction_words(q, "out")
+    find(AMOUNT_WORDS, q)
+    find(r"\b(did|was|were|the most|le plus)\b", q)
     return {"steps": [
         _rows(None, None, period),
         {"op": "group", "name": "by_" + by, "source": "rows", "by": by},
@@ -875,10 +889,10 @@ def _window(q: str) -> dict[str, Any] | None:
             r"\b(30|trente) (prochains )?jours\b|\bmois prochain\b", q):  # fmt: skip
         return None
     until = day_of(q)
-    if until is None and find(r"\bthis month\b|\bce mois\b", q):
+    if until is None and find(r"\bthis month\b|\bce mois(?: ci)?\b", q):
         until = {"kind": "end_of_month"}
     if until is not None:
-        find(r"\b(before|until|avant)\b", q)
+        find(r"\b(before|until|avant|by)\b", q)  # a deadline: "by the end of the week"
     return until
 
 
@@ -894,7 +908,8 @@ def _forecast(
     if re.search(dip, q) and re.search(below, q):
         find(dip, q)
         find(below, q)
-        find(r"\b(dip|fall|drop|passer|tomber|balance|solde|goes|go|going|will)\b", q)
+        find(r"\b(dip|fall|drop|passer|tomber|balance|solde|goes|go|going|will|ll|is there|"
+             r"y a t il|il y a)\b", q)  # fmt: skip
         step: dict[str, Any] = {"op": "forecast", "name": "answer", "measure": "chance_below"}
         if find(r"\b(zero|0|negative|overdraft|negatif|zero dollars?)\b", q):
             step["below"] = {"dollars": 0}
@@ -911,7 +926,8 @@ def _forecast(
     lowest = r"\b(lowest( point)?|minimum|plus bas|how low)\b"
     if re.search(lowest, q) and re.search(r"\b(balance|solde)\b", q):
         find(lowest, q)
-        find(r"\b(balance|solde|get|be|going to be|will be|will|sera)\b", q)
+        find(r"\b(balance|solde|get|be|going to be|will be|will|ll|sera)\b", q)
+        find(AMOUNT_WORDS, q)
         step = {"op": "forecast", "name": "answer", "measure": "lowest"}
         until = _window(q)
         if until is not None:
@@ -923,7 +939,7 @@ def _forecast(
         if day is None:
             return None
         find(have, q)
-        find(r"\b(will|be|going to be|sera|serait|have)\b", q)
+        find(r"\b(will|be|going to be|sera|serait|have|left|ll|il me restera|restera)\b", q)
         find(AMOUNT_WORDS, q)
         return {"steps": [{"op": "forecast", "name": "answer", "measure": "balance_on",
                            "on": day}]}  # fmt: skip
@@ -937,7 +953,7 @@ def _budget(
         return None
     find(
         r"\b(on track|status|looking|look|go over|going over|going to blow|blow|will i|"
-        r"this month|ce mois( ci)?|ou en est|en est|am i going|going)\b",
+        r"this month|ce mois( ci)?|ou en est|en est|am i going|going|how am i doing|doing)\b",
         q,
     )
     find(AMOUNT_WORDS, q)

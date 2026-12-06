@@ -655,3 +655,81 @@ def test_a_shop_not_in_my_data_is_not_found(tmp_path: Path, question: str) -> No
     """His decision (round 9): a question understood whole that names a shop not in my data is
     "not found", as the 1c spec said; only a word the parser did not use means no answer."""
     not_found(question, Context(build(tmp_path / "s.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+def plan_of(question: str) -> list[dict[str, Any]] | None:
+    data = parse_question(question, ["Quorvel Market", "Métro Plus", "Netflix"])
+    return None if data is None else data["steps"]
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I spend there last month?",
+    "How many times did I pay there last month?",
+    "Combien j'y ai dépensé le mois dernier ?",
+    "Combien j'ai dépensé ici le mois dernier ?",
+])  # fmt: skip
+def test_there_y_and_ici_ask_which_place(question: str) -> None:
+    """Review round 10, B1: a place said earlier is asked back, like "it" / "that"; never a total
+    of every row."""
+    steps = plan_of(question)
+    assert steps is not None and steps[0]["op"] == "clarify", steps
+    assert steps[0]["about"] == "subject"
+
+
+@pytest.mark.parametrize("question", [
+    "Combien j'ai dépensé jusqu'en juin ?",
+    "Combien j'ai dépensé jusqu'à aujourd'hui ?",
+    "How much had I spent by June?",
+    "How much has been spent by June?",
+    "How much did I spend by June?",
+])  # fmt: skip
+def test_up_to_a_day_is_not_read_as_that_day(question: str) -> None:
+    """Review round 10, B2: "jusqu'en juin" / "by June" is up to June, a period the parser has
+    not got; never June alone."""
+    assert plan_of(question) is None
+
+
+@pytest.mark.parametrize("question", [
+    "What was my balance on the 15th?",  # the past, never the forecast of the 15th
+    "When did my Netflix payment come out?",  # the past, never the next payment
+    "How much did I spend on groceries and restaurants?",  # two categories
+    "Il y a 3 mois, combien j'ai dépensé ?",  # "ago"
+])  # fmt: skip
+def test_the_word_list_audit_refuses_what_it_cannot_read(question: str) -> None:
+    """The audit of the grammar list (round 10): "did", "was", "and", "il", "y" can change what
+    is asked, so a plan that does not use them is not answered."""
+    assert plan_of(question) is None
+
+
+@pytest.mark.parametrize(("question", "op", "detail"), [
+    ("Which month did I spend the most money on groceries?", "top", "month"),
+    ("Quel mois j'ai dépensé le plus d'argent en épicerie ?", "top", "month"),
+    ("Which merchants did I spend the most money at?", "top", "merchant"),
+    ("Mes plus gros marchands cette année", "top", "merchant"),
+    ("How many times did I spend money at Metro?", "aggregate", "count"),
+    ("Combien de fois j'ai dépensé de l'argent chez Metro ?", "aggregate", "count"),
+    ("How much will I have left at the end of the month?", "forecast", "balance_on"),
+    ("How much money will I have left on the 15th?", "forecast", "balance_on"),
+    ("Combien d'argent j'aurai à la fin du mois ?", "forecast", "balance_on"),
+    ("Is there a chance I'll overdraft this month?", "forecast", "chance_below"),
+    ("Risque de passer sous zéro ce mois-ci ?", "forecast", "chance_below"),
+    ("How am I doing on my restaurant budget?", "budget", "Restaurants & cafés"),
+    ("Show my spending by category last month", "group", "category"),
+    ("Chance my balance goes under $1,000 by the end of the week?", "forecast", "chance_below"),
+])  # fmt: skip
+def test_questions_main_answered_are_still_answered(question: str, op: str, detail: str) -> None:
+    """Rounds 9 and 10: ordinary questions main answered correctly, kept after "money", "have",
+    "by", "show", "doing" and "did" stopped being grammar words."""
+    steps = plan_of(question)
+    assert steps is not None, question
+    last = steps[-1]
+    if op == "top":
+        assert steps[1]["by"] == detail and last["op"] == "top"
+    elif op == "aggregate":
+        assert last["measure"] == detail
+    elif op == "forecast":
+        assert last["op"] == "forecast" and last["measure"] == detail
+    elif op == "budget":
+        assert last["op"] == "budget" and last["category"] == detail
+    else:
+        assert last["op"] == "group" and last["by"] == detail
