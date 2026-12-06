@@ -175,7 +175,8 @@ def safe_to_spend(
 def usual_per_day(s: SafeToSpend) -> str:
     """The usual everyday spending a day in dollars and cents, as the Forecast page writes it
     ("Everyday spending is about $43.19 a day"), so the two pages show the same number."""
-    return f"${s.usual_cents_per_day / 100:,.2f}"
+    cents = s.usual_cents_per_day
+    return f"{'−' if cents < 0 else ''}${abs(cents) / 100:,.2f}"  # a minus sign, as money() writes
 
 
 def exact_figure(s: SafeToSpend) -> str:

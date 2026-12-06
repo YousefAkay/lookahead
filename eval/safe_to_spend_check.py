@@ -27,7 +27,7 @@ from lookahead.forecast.spending import spending_by_day
 from lookahead.generator.archetypes import assert_development_only, development_ids
 from lookahead.recurring_store import series_as_of
 from lookahead.resolve import load_user_decisions
-from lookahead.safe_to_spend import safe_to_spend
+from lookahead.safe_to_spend import SafeToSpend, safe_to_spend
 
 WORK = Path("data/backtest/safe_to_spend")
 # Each run writes a new dated file (the first, 2026-10-11, is safe_to_spend_check.md).
@@ -56,6 +56,12 @@ def actual_everyday(conn: Any, account: str, first: date, last: date) -> int:
     return round(sum(daily.get(first + timedelta(days=k), 0) for k in range(days)) / days)
 
 
+def near_edge_usual(s: SafeToSpend) -> int:
+    """The usual spending "near the edge" is measured against: the forecast's everyday spending
+    averaged over the window only (DECISIONS.md, 2026-11-17), not the figure the card shows."""
+    return s.window_usual_cents_per_day
+
+
 def check_persona(persona_id: str) -> list[Record]:
     assert_development_only([persona_id])
     out = []
@@ -67,7 +73,7 @@ def check_persona(persona_id: str) -> list[Record]:
             out.append({
                 "persona": persona_id, "archetype": db.persona.archetype,
                 "origin": origin.isoformat(), "days": s.days, "safe": s.cents_per_day,
-                "usual": s.window_usual_cents_per_day,  # the near-edge rule's own definition
+                "usual": near_edge_usual(s),
                 "actual": actual_everyday(db.conn, persona_id, s.first_day, s.last_day),
                 "stayed": all(b >= s.buffer_cents for b in realized),
                 "below_at_origin": s.start_balance_cents < s.buffer_cents,

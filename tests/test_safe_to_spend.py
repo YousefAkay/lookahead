@@ -3,6 +3,7 @@ the futures at or above the buffer. Synthetic personas only, temporary databases
 
 import shutil
 import sqlite3
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -220,3 +221,13 @@ def test_far_above_the_usual_spending_reads_as_plenty_of_room() -> None:
     assert not edge.plenty and sentence(edge).startswith("About $122/day")
     assert not made(10_000, 0).plenty  # no usual spending to compare with
     assert not made(None, 4_074).plenty
+
+
+def test_the_usual_spending_is_written_as_the_forecast_page_writes_money() -> None:
+    from lookahead.safe_to_spend import SafeToSpend, usual_per_day
+
+    day = date(2026, 10, 1)
+    s = SafeToSpend(None, day, day, None, 4_319, 20_000, day, 500)
+    assert usual_per_day(s) == "$43.19"
+    assert usual_per_day(replace(s, usual_cents_per_day=-123)) == "−$1.23"  # refunds > spending
+    assert usual_per_day(replace(s, usual_cents_per_day=123_456)) == "$1,234.56"

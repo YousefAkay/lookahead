@@ -12,6 +12,20 @@ def rec(persona: str, safe: int | None, usual: int, actual: int, stayed: bool) -
             "below_at_origin": False}  # fmt: skip
 
 
+def test_near_the_edge_reads_the_window_average_not_the_shown_figure() -> None:
+    """The honesty check's "usual" keeps its 2026-11-17 definition (the window average), though
+    the card now shows the Forecast page's figure (polish batch 2-1)."""
+    from datetime import date
+
+    from eval.safe_to_spend_check import near_edge_usual
+    from lookahead.safe_to_spend import SafeToSpend
+
+    day = date(2026, 10, 1)
+    s = SafeToSpend(5_000, day, day, None, 4_319, 20_000, None, 500,
+                    window_usual_cents_per_day=4_074)  # fmt: skip
+    assert near_edge_usual(s) == 4_074
+
+
 def test_near_the_edge_is_a_safe_amount_at_most_twice_the_usual() -> None:
     rows = [rec("p1", 2_000, 1_000, 0, True), rec("p1", 2_001, 1_000, 0, True),
             rec("p1", None, 1_000, 0, False), rec("p1", 500, 0, 0, True)]  # fmt: skip
