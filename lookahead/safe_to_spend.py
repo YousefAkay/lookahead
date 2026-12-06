@@ -16,7 +16,8 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from lookahead.forecast.path import Forecast, build_forecast, everyday_spend_per_day
-from lookahead.forecast.scenario import ExtraItem, Scenario, SpendingChange, run_scenario
+from lookahead.forecast.scenario import ExtraItem, Scenario, SpendingChange, run_changed
+from lookahead.forecast.simulate import Simulation
 from lookahead.forecast.start import HORIZON_DAYS
 
 CONFIDENCE = 0.80  # at least this share of futures never below the buffer in the window
@@ -86,9 +87,10 @@ def _allowed(futures: int) -> int:
     return int(futures * (1 - CONFIDENCE) + 1e-9)
 
 
-def dipping(window: Forecast, cents_per_day: int) -> int:
-    """How many futures go below the buffer on some window day when everyday spending is exactly
-    `cents_per_day` every day (a what-if with the forecast's own draws)."""
+def _level(window: Forecast, cents_per_day: int, keep_paths: bool = False) -> Simulation:
+    """The window's futures when everyday spending is exactly `cents_per_day` every day (a
+    what-if with the forecast's own draws: the drawn spending cut by 100 percent, a purchase of
+    that size added on every day)."""
     assert window.inputs is not None
     first, last = window.inputs.start.first_day, window.inputs.start.last_day
     days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
@@ -96,8 +98,14 @@ def dipping(window: Forecast, cents_per_day: int) -> int:
         ExtraItem(d, -cents_per_day, "everyday spending") for d in days
     )  # fmt: skip
     scenario = Scenario(spending=SpendingChange(first, last, percent=100), extras=extras)
-    result = run_scenario(window, scenario)
-    return round(result.modified.shortfall_probability * result.modified.futures)
+    return run_changed(window, scenario, keep_paths)
+
+
+def dipping(window: Forecast, cents_per_day: int) -> int:
+    """How many futures go below the buffer on some window day when everyday spending is exactly
+    `cents_per_day` every day."""
+    sim = _level(window, cents_per_day)
+    return round(sim.shortfall_probability * sim.futures)
 
 
 def is_safe(window: Forecast, cents_per_day: int) -> bool:
@@ -105,10 +113,42 @@ def is_safe(window: Forecast, cents_per_day: int) -> bool:
     return dipping(window, cents_per_day) <= _allowed(window.inputs.futures)
 
 
+def own_levels(paths: tuple[tuple[int, ...], ...], buffer_cents: int) -> list[int]:
+    """Each future's own largest safe level, sorted: from its path with no everyday spending,
+    the largest c (whole cents a day) with path[k] - c * (k + 1) at or above the buffer on every
+    day k."""
+    return sorted(min((b - buffer_cents) // (k + 1) for k, b in enumerate(p)) for p in paths)
+
+
 def largest_safe(window: Forecast) -> tuple[int | None, bool]:
     """(the largest safe level in cents a day, whether the cap was reached); None if even no
     everyday spending is not safe. Safety can only switch from yes to no as the level rises
-    (more spending lowers every future on every day), so bisection on whole cents is exact."""
+    (more spending lowers every future on every day, walk futures too: their shift is a rounded
+    average that only goes down), so there is one boundary, and it is what `search` finds.
+
+    One pass instead of the search (polish batch 2-5, DECISIONS.md 2026-12-06): with no everyday
+    spending, each drawn future's path at level c is its path minus c x (k + 1) on day k, so the
+    level all but the allowed 20 percent of futures can afford is read from one run. Walk futures
+    move by a rounded average, which can be a cent off that, so the candidate is checked the old
+    way (safe, and one cent more not safe: then it is the boundary); if the check fails, the
+    search runs as before. Either way the answer is the search's."""
+    assert window.inputs is not None
+    zero = _level(window, 0, keep_paths=True)
+    allowed = _allowed(window.inputs.futures)
+    if round(zero.shortfall_probability * zero.futures) > allowed:  # is_safe(window, 0)
+        return None, False
+    candidate = own_levels(zero.paths, window.inputs.buffer_cents)[allowed]
+    if candidate >= MAX_CENTS:
+        if is_safe(window, MAX_CENTS):
+            return MAX_CENTS, True
+    elif candidate >= 0 and is_safe(window, candidate) and not is_safe(window, candidate + 1):
+        return candidate, False
+    return search(window)
+
+
+def search(window: Forecast) -> tuple[int | None, bool]:
+    """The search, as before polish batch 2-5: doubling from $50 a day, then bisection on whole
+    cents. `largest_safe` falls back to it, and the tests compare the two."""
     if not is_safe(window, 0):
         return None, False
     lo, hi = 0, FIRST_TRY_CENTS

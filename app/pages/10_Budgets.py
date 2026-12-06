@@ -28,6 +28,7 @@ from app.theme import (  # noqa: E402
     footer,
     link_button_html,
     money,
+    safe_version,
     tag_html,
     top_bar,
 )
@@ -214,9 +215,8 @@ note(
     f"{forecast.inputs.futures} simulated futures, built from your last 13 weeks. "
     "An estimate, never a promise."
 )
-placed = tuple((i.day, i.cents, i.series_key) for i in forecast.items)
-version = (start, forecast.buffer_cents, placed)
-safe = cached_safe_to_spend(str(db_path), version, account, stored_key)
+# keyed as Home and Forecast key it (shared with them when this forecast is the 30-day one)
+safe = cached_safe_to_spend(str(db_path), safe_version(forecast), account, stored_key)
 if safe is not None:
     note(f"Safe to spend, for all everyday spending (not changed by budgets): {sentence(safe)}")
 

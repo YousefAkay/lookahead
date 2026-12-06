@@ -39,6 +39,7 @@ from app.theme import (  # noqa: E402
     panel,
     result_panel_html,
     safe_to_spend_card,
+    safe_version,
     scenario_legend_html,
     show_table,
     side_label,
@@ -266,9 +267,9 @@ if sim is not None:
 
 # --- Safe to spend: the everyday spending a day that keeps 80% of futures above the buffer ---
 if sim is not None:
-    version = (start, forecast.buffer_cents,
-               tuple((i.day, i.cents, i.series_key) for i in forecast.items))  # fmt: skip
-    safe_to_spend_card(cached_safe_to_spend(str(db_path), version, account, stored_key))
+    # the same key as Home and Budgets, so a page opened after another reuses its answer
+    safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(forecast), account,
+                                            stored_key))  # fmt: skip
 
 # --- Shortfall alerts: the current one with its evidence, then the earlier ones ---
 

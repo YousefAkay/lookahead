@@ -40,12 +40,14 @@ from lookahead.demo import (
     visit_copy,
 )  # fmt: skip
 from lookahead.demo_mode import BANNER, enable_if_demo, is_demo
+from lookahead.forecast.path import Forecast, build_forecast
 from lookahead.forecast.start import HORIZON_DAYS
 from lookahead.recurring_store import Stored
 from lookahead.safe_to_spend import (
     SafeToSpend,
     exact_figure,
     safe_to_spend,
+    safe_to_spend_from,
     sentence,
     usual_per_day,
 )
@@ -1314,15 +1316,24 @@ def budget_chart(spent_cents: int, likely_end_cents: int, limit_cents: int) -> g
     return figure
 
 
-# --- Safe to spend (Forecast page and Home) ---
+# --- Safe to spend (Forecast page, Budgets and Home) ---
+
+
+def safe_version(forecast: Forecast) -> tuple[object, ...]:
+    """What Safe to spend rests on, as Home, Forecast and Budgets key it, so the three pages share
+    one answer: the data's starting point, the buffer and the placed payments."""
+    placed = tuple((i.day, i.cents, i.series_key) for i in forecast.items)
+    return (forecast.start, forecast.buffer_cents, placed)
 
 
 @st.cache_data(show_spinner="Working out a safe amount to spend...", max_entries=32)
-def cached_safe_to_spend(db_path: str, version: object, account: str, key: bytes | None
-                         ) -> SafeToSpend | None:  # fmt: skip
-    """Safe-to-spend for the account as the data stands. The search runs a few dozen what-ifs, so
-    the answer is kept until `version` changes (what the forecast rests on: the page passes the
-    data date, the buffer and the placed payments)."""
+def cached_safe_to_spend(db_path: str, version: object, account: str, key: bytes | None,
+                         _forecast: Forecast | None = None) -> SafeToSpend | None:  # fmt: skip
+    """Safe-to-spend for the account as the data stands, kept until `version` changes (what the
+    forecast rests on: `safe_version`). `_forecast` (not part of the key): the default weekday
+    forecast already built from this database, so it is not built again; None builds it."""
+    if _forecast is not None:
+        return safe_to_spend_from(_forecast) if _forecast.inputs is not None else None
     from lookahead.db import connect_readonly
 
     conn = connect_readonly(Path(db_path))
@@ -1332,18 +1343,49 @@ def cached_safe_to_spend(db_path: str, version: object, account: str, key: bytes
         conn.close()
 
 
+@st.cache_resource(show_spinner="Checking the forecast...", max_entries=8)
+def cached_home_forecast(db_path: str, version: object, account: str, key: bytes | None
+                         ) -> Forecast | None:  # fmt: skip
+    """Home's one forecast (the Forecast page's default: weekday, 30 days), shared by the
+    shortfall line and Safe to spend; kept until `version` (the file's change time and the
+    buffer) changes. Kept as is, not copied: a forecast is never changed after it is built."""
+    from lookahead.db import connect_readonly
+
+    conn = connect_readonly(Path(db_path))
+    try:
+        return build_forecast(conn, account, "weekday", None, key)
+    finally:
+        conn.close()
+
+
+@st.cache_data(max_entries=32)
+def cached_recurring_count(db_path: str, version: object, account: str, key: bytes | None
+                           ) -> str:  # fmt: skip
+    """Home's "N found · M confirmed", kept until `version` (the file's change time) changes."""
+    from lookahead.db import connect_readonly
+    from lookahead.recurring_store import current_without_saving
+    from lookahead.ui import recurring_count
+
+    conn = connect_readonly(Path(db_path))
+    try:
+        return recurring_count(current_without_saving(conn, account, key))
+    finally:
+        conn.close()
+
+
 @st.cache_data(show_spinner="Checking the forecast...", max_entries=32)
-def cached_shortfall(db_path: str, version: object, account: str, key: bytes | None
-                     ) -> Episode | None:  # fmt: skip
+def cached_shortfall(db_path: str, version: object, account: str, key: bytes | None,
+                     _forecast: Forecast | None = None) -> Episode | None:  # fmt: skip
     """The shortfall alert the Forecast page would show (open or dismissed), worked out on an
     in-memory copy so Home writes nothing; kept until `version` (the file's change time and the
-    buffer) changes, so a dismissal on the Forecast page shows here at once."""
+    buffer) changes, so a dismissal on the Forecast page shows here at once. `_forecast` (not
+    part of the key): Home's forecast of this database as `version` names it; None builds it."""
     from lookahead.db import connect_readonly
     from lookahead.needs_a_look import shortfall_as_forecast_shows
 
     conn = connect_readonly(Path(db_path))
     try:
-        return shortfall_as_forecast_shows(conn, account, key)
+        return shortfall_as_forecast_shows(conn, account, key, _forecast)
     finally:
         conn.close()
 

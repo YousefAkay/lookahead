@@ -16,6 +16,8 @@ import streamlit as st  # noqa: E402
 from app.theme import (  # noqa: E402
     account_setting,
     apply,
+    cached_home_forecast,
+    cached_recurring_count,
     cached_safe_to_spend,
     cached_shortfall,
     choice_query,
@@ -28,6 +30,7 @@ from app.theme import (  # noqa: E402
     link_query,
     money,
     safe_to_spend_card,
+    safe_version,
     status_card_html,
     top_bar,
 )
@@ -38,10 +41,9 @@ from lookahead.db import connect_readonly  # noqa: E402
 from lookahead.demo_mode import is_demo  # noqa: E402
 from lookahead.needs_a_look import NeedsALook, needs_a_look  # noqa: E402
 from lookahead.pseudonymize import PseudonymKeyError, pseudonym_key  # noqa: E402
-from lookahead.recurring_store import current_without_saving  # noqa: E402
 from lookahead.settings import safety_buffer_cents  # noqa: E402
 from lookahead.since import card_counts, summarize  # noqa: E402
-from lookahead.ui import DISCLAIMER, private_db_path, recurring_count  # noqa: E402
+from lookahead.ui import DISCLAIMER, private_db_path  # noqa: E402
 from lookahead.views import accounts, import_status, transactions  # noqa: E402
 
 
@@ -97,12 +99,14 @@ else:
             series_key: bytes | None = pseudonym_key()
         except PseudonymKeyError:
             series_key = None
-        found = current_without_saving(conn, account, series_key)
+        # kept until the file changes (polish batch 2-5): detecting the series takes a moment
+        recurring = cached_recurring_count(str(db_path), db_path.stat().st_mtime, account,
+                                           series_key)  # fmt: skip
         facts = [
             ("Data to", fmt_date(last_day) if last_day else "No data yet"),
             ("Account", account),
             ("Transactions", f"{status.rows:,}"),
-            ("Recurring payments", recurring_count(found),
+            ("Recurring payments", recurring,
              link_query("/Recurring")),
         ]
         top_bar(bar, "Home", last_day, source)
@@ -115,8 +119,11 @@ else:
         look = needs_a_look(conn, account)
         # the shortfall alert as the Forecast page would show it, even if that page was never
         # opened (polish audit item 1); a dismissed one does not need a look
-        shown = cached_shortfall(str(db_path), (db_path.stat().st_mtime,
-                                 safety_buffer_now(db_path)), account, series_key)  # fmt: skip
+        # one forecast for the shortfall line and Safe to spend (polish batch 2-5)
+        home_version = (db_path.stat().st_mtime, safety_buffer_now(db_path))
+        home_forecast = cached_home_forecast(str(db_path), home_version, account, series_key)
+        shown = cached_shortfall(str(db_path), home_version, account, series_key,
+                                 home_forecast)  # fmt: skip
         look = replace(look, shortfall=shown if shown is not None and shown.status == "open"
                        else None)  # fmt: skip
     conn.close()
@@ -139,7 +146,10 @@ if facts and account is not None and last_day is not None:
     except PseudonymKeyError:
         stored_key = None
     version = (db_path.stat().st_mtime, safety_buffer_now(db_path))
-    safe_to_spend_card(cached_safe_to_spend(str(db_path), version, account, stored_key))
+    fc = cached_home_forecast(str(db_path), version, account, stored_key)
+    if fc is not None and fc.inputs is not None:  # keyed as the Forecast page keys it: shared
+        safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(fc), account,
+                                                stored_key, fc))  # fmt: skip
 
 query = choice_query()
 if facts:

@@ -18,7 +18,7 @@ from datetime import date, timedelta
 from lookahead.alerts import Episode, active_alert, episodes, record_run
 from lookahead.budget_alerts import BudgetEpisode, open_budget_alerts
 from lookahead.budgets import month_key
-from lookahead.forecast.path import build_forecast
+from lookahead.forecast.path import Forecast, build_forecast
 from lookahead.recurring_alerts import open_alerts
 
 
@@ -63,18 +63,20 @@ def current_budget_alerts(conn: sqlite3.Connection, account: str) -> tuple[Budge
 
 
 def shortfall_as_forecast_shows(
-    conn: sqlite3.Connection, account: str, key: bytes | None
+    conn: sqlite3.Connection, account: str, key: bytes | None, forecast: Forecast | None = None
 ) -> Episode | None:  # fmt: skip
     """The shortfall episode the Forecast page would show now (open or dismissed; None: no
     alert): its look at the default forecast is made on an in-memory copy, so `conn` (which may
-    be read-only) is never written."""
+    be read-only) is never written. `forecast`: that default forecast, already built from `conn`
+    (Home shares one with Safe to spend); None builds it here."""
     copy = sqlite3.connect(":memory:")
     copy.row_factory = sqlite3.Row  # rows by column name, as the Forecast page reads them
     try:
         conn.backup(copy)
         if not copy.execute("SELECT 1 FROM sqlite_master WHERE name = 'alert_episodes'").fetchone():
             return None  # a database from before the alert tables: nothing to show (review N4)
-        forecast = build_forecast(copy, account, "weekday", None, key)  # the Forecast page's
+        if forecast is None:
+            forecast = build_forecast(copy, account, "weekday", None, key)  # the Forecast page's
         if forecast is None:
             return None
         record_run(copy, account, forecast)

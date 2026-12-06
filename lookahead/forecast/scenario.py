@@ -145,6 +145,15 @@ class ScenarioResult:
 
 def run_scenario(forecast: Forecast, scenario: Scenario) -> ScenarioResult:
     """The original futures and the futures with the scenario's changes, from the same draws."""
+    changed = run_changed(forecast, scenario)
+    assert forecast.inputs is not None
+    return ScenarioResult(run(forecast.inputs), changed, scenario.describe())
+
+
+def run_changed(forecast: Forecast, scenario: Scenario, keep_paths: bool = False) -> Simulation:
+    """The futures with the scenario's changes only (run_scenario's modified futures, exactly):
+    for callers that do not need the original futures again, such as Safe to spend's checks.
+    `keep_paths` keeps every future's daily balance."""
     inputs = forecast.inputs
     if inputs is None:
         raise ValueError("this forecast has no simulated futures to change")
@@ -180,5 +189,5 @@ def run_scenario(forecast: Forecast, scenario: Scenario) -> ScenarioResult:
         lump_rate=0.0 if scenario.no_other_money else inputs.lump_rate,
     )  # fmt: skip
     cut = scenario.spending.cut() if scenario.spending is not None else None
-    changed = run(modified_inputs, cut, base=inputs)  # walk futures move by the average change
-    return ScenarioResult(run(inputs), changed, scenario.describe())
+    # walk futures move by the average change
+    return run(modified_inputs, cut, keep_paths=keep_paths, base=inputs)
