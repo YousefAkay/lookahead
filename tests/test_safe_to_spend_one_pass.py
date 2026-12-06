@@ -110,3 +110,26 @@ def test_each_futures_own_level_is_the_largest_it_can_afford() -> None:
     assert sts.own_levels(((-1, 5_000),), 0) == [-1]  # below on day 1 even with no spending
     # a buffer of 100: (300, 300) allows min(200, 100) = 100; (100, 900) allows min(0, 400) = 0
     assert sts.own_levels(((300, 300), (100, 900)), 100) == [0, 100]  # sorted
+
+
+def test_the_cap_gives_the_searchs_answer(conn: sqlite3.Connection,
+                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """Reviewer N1: when the candidate is at or above the cap, both say (cap, capped)."""
+    f = build_forecast(conn, "synthetic-B", "weekday", None, None, futures=FUTURES)
+    assert f is not None
+    window = sts.window_forecast(f, f.start.last_day, -200_000)
+    monkeypatch.setattr(sts, "MAX_CENTS", 1_000)  # $10 a day: far below this window's answer
+    assert sts.largest_safe(window) == sts.search(window) == (1_000, True)
+
+
+def test_home_never_changes_the_forecast_it_shares(conn: sqlite3.Connection) -> None:
+    """Reviewer N6: Home keeps one forecast object for every visit (st.cache_resource, not a
+    copy), so Safe to spend and the shortfall line must only read it."""
+    from lookahead.needs_a_look import shortfall_as_forecast_shows
+
+    f = build_forecast(conn, "synthetic-C", "weekday", None, None, futures=FUTURES)
+    assert f is not None
+    before = repr(f)
+    sts.safe_to_spend_from(f)
+    shortfall_as_forecast_shows(conn, "synthetic-C", None, f)
+    assert repr(f) == before

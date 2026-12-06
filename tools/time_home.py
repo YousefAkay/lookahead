@@ -24,6 +24,7 @@ def main() -> int:
         print("no database at that path")
         return 1
     os.environ["LOOKAHEAD_PRIVATE_DB"] = str(args.db.resolve())
+    os.environ.pop("LOOKAHEAD_DEMO", None)  # demo mode would time the demo, not this database
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
     from streamlit import config as st_config

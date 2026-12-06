@@ -129,7 +129,9 @@ def largest_safe(window: Forecast) -> tuple[int | None, bool]:
     One pass instead of the search (polish batch 2-5, DECISIONS.md 2026-12-06): with no everyday
     spending, each drawn future's path at level c is its path minus c x (k + 1) on day k, so the
     level all but the allowed 20 percent of futures can afford is read from one run. Walk futures
-    move by a rounded average, which can be a cent off that, so the candidate is checked the old
+    move by a rounded average, and with the stretch option (v2's b, off in v1 and v3) a drawn
+    future's distance from the median is rounded, so either can be a cent off that; safety still
+    only switches one way, and the candidate is checked the old
     way (safe, and one cent more not safe: then it is the boundary); if the check fails, the
     search runs as before. Either way the answer is the search's."""
     assert window.inputs is not None

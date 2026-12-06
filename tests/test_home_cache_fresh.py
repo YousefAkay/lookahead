@@ -92,6 +92,7 @@ def test_home_follows_a_late_posting_at_once(own_db: Path) -> None:
     forecast.run()  # the same process: the Forecast page's cache is shared with Home's
     assert not forecast.exception
     assert card(home) != before
+    print("DEBUG", card(home), card(forecast))
     assert card(home) == card(forecast)
     text = "\n".join(str(m.value) for m in forecast.markdown)
     banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
@@ -114,3 +115,47 @@ def test_a_card_payment_marked_as_my_own_account_does_not_move_the_forecast(own_
     assert before is not None and after is not None
     assert everyday_spend_per_day(after) == everyday_spend_per_day(before)
     assert after.simulation == before.simulation
+
+
+@pytest.mark.slow
+def test_a_write_while_home_builds_its_forecast_never_leaves_an_old_card(
+    own_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewer B1: an import that lands while Home is building its forecast (another tab) must
+    not file the old card under the new data's key; the next visit shows the new card."""
+    import app.theme as theme
+
+    real = theme.cached_home_forecast
+    calls: list[int] = []
+    wrote = []
+
+    def build_then_import(*args, **kwargs):  # type: ignore[no-untyped-def]
+        fc = real(*args, **kwargs)
+        calls.append(1)
+        # Home asks twice: for the shortfall line, then for Safe to spend; the late posting
+        # lands right after the second, before the card is filed
+        if len(calls) == 2 and not wrote:
+            conn = connect(own_db)
+            with conn:
+                conn.execute(INSERT, (ACCOUNT, "2026-09-10", -40_000, "pos purchase",
+                                      "Apos Boutique Tardive    Montr ", "late-1"))  # fmt: skip
+            conn.close()
+            wrote.append(1)
+        return fc
+
+    monkeypatch.setattr(theme, "cached_home_forecast", build_then_import)
+    home = page("Home.py")
+    home.run()  # builds from the old data; the posting arrives during the visit
+    assert not home.exception and wrote
+    home.run()  # the next visit
+    assert not home.exception
+    forecast = page("pages/5_Forecast.py")
+    forecast.run()
+    assert not forecast.exception
+    # the banner is worked out from the Forecast page's own forecast of the new data, never
+    # cached: Home's card (and the Forecast page's, which shares its key) must say the same
+    text = "\n".join(str(m.value) for m in forecast.markdown)
+    banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
+    assert banner is not None
+    assert card(home)[1] == f"{banner.group(1)}/day"
+    assert card(home) == card(forecast)

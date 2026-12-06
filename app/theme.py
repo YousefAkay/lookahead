@@ -1319,12 +1319,15 @@ def budget_chart(spent_cents: int, likely_end_cents: int, limit_cents: int) -> g
 # --- Safe to spend (Forecast page, Budgets and Home) ---
 
 
-def safe_version(forecast: Forecast, db_path: Path) -> tuple[object, ...]:
+def safe_version(forecast: Forecast, mtime: float) -> tuple[object, ...]:
     """What Safe to spend rests on, as Home, Forecast and Budgets key it, so the three pages share
     one answer: the database file's change time (anything the forecast reads changes it, as on
-    main), the data's starting point, the buffer and the placed payments."""
+    main), the data's starting point, the buffer and the placed payments. `mtime` must be read
+    before the data the answer is worked out from (never after: a write in between would file an
+    old answer under the new data's key): Home passes the one its forecast was built under; the
+    Forecast page and Budgets read it just before the call, which builds its own forecast."""
     placed = tuple((i.day, i.cents, i.series_key) for i in forecast.items)
-    return (db_path.stat().st_mtime, forecast.start, forecast.buffer_cents, placed)
+    return (mtime, forecast.start, forecast.buffer_cents, placed)
 
 
 @st.cache_data(show_spinner="Working out a safe amount to spend...", max_entries=32)
