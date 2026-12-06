@@ -216,7 +216,7 @@ note(
     "An estimate, never a promise."
 )
 # keyed as Home and Forecast key it (shared with them when this forecast is the 30-day one)
-safe = cached_safe_to_spend(str(db_path), safe_version(forecast), account, stored_key)
+safe = cached_safe_to_spend(str(db_path), safe_version(forecast, db_path), account, stored_key)
 if safe is not None:
     note(f"Safe to spend, for all everyday spending (not changed by budgets): {sentence(safe)}")
 

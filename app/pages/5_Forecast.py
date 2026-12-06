@@ -268,7 +268,7 @@ if sim is not None:
 # --- Safe to spend: the everyday spending a day that keeps 80% of futures above the buffer ---
 if sim is not None:
     # the same key as Home and Budgets, so a page opened after another reuses its answer
-    safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(forecast), account,
+    safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(forecast, db_path), account,
                                             stored_key))  # fmt: skip
 
 # --- Shortfall alerts: the current one with its evidence, then the earlier ones ---

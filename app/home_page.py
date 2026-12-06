@@ -148,7 +148,7 @@ if facts and account is not None and last_day is not None:
     version = (db_path.stat().st_mtime, safety_buffer_now(db_path))
     fc = cached_home_forecast(str(db_path), version, account, stored_key)
     if fc is not None and fc.inputs is not None:  # keyed as the Forecast page keys it: shared
-        safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(fc), account,
+        safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(fc, db_path), account,
                                                 stored_key, fc))  # fmt: skip
 
 query = choice_query()
