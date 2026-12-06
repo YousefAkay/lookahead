@@ -48,6 +48,8 @@ def test_the_page_loads_on_the_demo_and_says_it_is_not_a_forecast() -> None:
     assert "This assumes exactly what you entered. It's not a forecast." in text
     assert 'href="Scenario' in text  # in the top bar
     assert len(at.get("plotly_chart")) == 1
+    assert "<h1>Plan calculator</h1>" in text  # polish batch 2-2
+    assert "A plain calculation to a date you choose" in text and 'href="Forecast' in text
     lowered = text.lower()
     assert "guarantee" not in lowered and "missed" not in lowered
 
@@ -293,7 +295,7 @@ def test_a_one_off_well_inside_the_window_moves_the_end_of_my_scenario_by_its_am
     add_one_off(at, start + (end - start) / 2, 2000.0)
     assert not at.exception, at.exception
     assert round(mine_end(at) - before, 2) == 2000.0
-    assert "My scenario counts 1 of 1 one-off item: +$2,000.00 in all." in text_of(at)
+    assert "Your scenario counts 1 of 1 one-off item: +$2,000.00 in all." in text_of(at)
 
 
 def test_adding_a_one_off_with_no_amount_says_so() -> None:
@@ -303,7 +305,7 @@ def test_adding_a_one_off_with_no_amount_says_so() -> None:
 
 
 def mine_end(at: AppTest) -> float:
-    """The last point of the "my scenario" line on the chart, in dollars."""
+    """The last point of the "your scenario" line on the chart, in dollars."""
     import json
 
     spec = json.loads(at.get("plotly_chart")[0].proto.spec)
@@ -380,12 +382,12 @@ def test_the_spend_note_no_longer_counts_the_90_day_window() -> None:
 def test_how_we_got_here_shows_for_both_lines_with_90_days_of_spend() -> None:
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
     text = text_of(at)
-    assert "How we got here (my scenario): start $" in text
+    assert "How we got here (your scenario): start $" in text
     assert "How we got here (as things are now): start $" in text
     assert text.count("daily spend \u2212$") >= 2 and text.count("(90 days)") >= 2
 
 
-def got_here_line(at: AppTest, name: str = "my scenario") -> str:
+def got_here_line(at: AppTest, name: str = "your scenario") -> str:
     return next(str(m.value) for m in at.markdown
                 if f"How we got here ({name})" in str(m.value))  # fmt: skip
 
@@ -421,3 +423,21 @@ def test_how_we_got_here_leaves_out_every_part_of_0_rent_and_income_too() -> Non
     at.number_input(key="sc_income").set_value(1_000.0).run()
     line = got_here_line(at)
     assert "top-ups from savings" in line and "; rent " in line and "; income " in line
+
+
+# --- Plan calculator (polish batch 2-2): one dip date in the app, the Forecast page's ---
+
+
+def test_the_plan_calculator_gives_no_dip_date_of_its_own() -> None:
+    """Even when its line goes below the buffer, the headline names no day and the chart marks
+    none: the chance and day of a dip come from the Forecast page."""
+    at = AppTest.from_file(str(PAGE), default_timeout=90).run()
+    spend = at.number_input(key="sc_spend")
+    spend.set_value(spend.value + 500).run()  # far more a day: the line drops below the buffer
+    assert not at.exception, at.exception
+    assert mine_end(at) < at.number_input(key="sc_buffer").value  # it did go below
+    assert "below your buffer on" not in headline(at)
+    assert "drop below" not in text_of(at)
+    figure = at.get("plotly_chart")[0].proto.spec
+    assert "first_below" not in figure and "First day below the buffer" not in figure
+    assert "Your scenario" in figure and "My scenario" not in figure

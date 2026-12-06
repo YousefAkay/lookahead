@@ -1,4 +1,6 @@
-"""Scenario: "what if I spend X a day". A calculator, not a forecast.
+"""The Plan calculator (the Scenario page until polish batch 2-2): "what if I spend X a day". A
+calculator, not a forecast. It gives no dip date of its own: the chance and the day of a dip below
+the buffer come from the Forecast page, so the app shows one dip date (DECISIONS.md, 2026-12-06).
 
 The inputs start from what the database says (lookahead/scenario_prefill.py); the sums are exact
 (lookahead/scenario.py). Two lines: "as things are now" (the prefilled values) and "my scenario".
@@ -28,6 +30,7 @@ from app.theme import (  # noqa: E402
     demo_database,
     fmt_date,
     footer,
+    link_query,
     money,
     top_bar,
 )
@@ -53,8 +56,10 @@ from lookahead.ui import (  # noqa: E402
 )
 from lookahead.views import accounts, transactions  # noqa: E402
 
-TITLE = "Scenario"
+TITLE = "Plan calculator"
 NOT_A_FORECAST = "This assumes exactly what you entered. It's not a forecast."
+DIFFERS = ("A plain calculation to a date you choose: the same amounts every day, no simulated "
+           "futures.")  # how it differs from the Forecast page (polish audit item 14)
 SPREAD = "Spread evenly through the month"
 SET_DAY = "On a set day"
 RENT_DAY_NOTE = "No rent rule found: rent entered here is placed on the 1st of each month."
@@ -170,9 +175,11 @@ conn.close()
 
 top_bar(bar, TITLE, base.data_date, source)
 st.markdown(
-    f"<h1>What if</h1>"
+    f"<h1>Plan calculator</h1>"
     f'<p class="la-sub">Change what you spend and see where your balance ends up. '
-    f"{html.escape(NOT_A_FORECAST, quote=False)}</p>",
+    f"{html.escape(NOT_A_FORECAST, quote=False)}</p>"
+    f'<p class="la-note">{html.escape(DIFFERS)} For the chance of a dip below your buffer, see '
+    f'the <a href="{html.escape(link_query("/Forecast"))}" target="_self">Forecast</a>.</p>',
     unsafe_allow_html=True,
 )
 assert base.data_date is not None  # an account has at least one row
@@ -424,14 +431,12 @@ listed = ["transfers between your accounts" if f.key in own_keys else "recurring
           for f in view.flows]  # fmt: skip
 where = "in chequing and savings" if view.combined else "in chequing"
 headline = f"You'd have {money(mine_result.end_balance, markdown=True)} {where} on {fmt_date(end)}"
-if mine_result.first_below is not None:
-    headline += f", and you'd drop below your buffer on {fmt_date(mine_result.first_below)}"
 st.markdown(f"### {headline}.")
 counted_items = [i for i in extras if not outside(i["day"])]  # type: ignore[arg-type]
 if extras:
     net = sum(int(i["cents"]) for i in counted_items)  # type: ignore[call-overload]
     st.markdown(
-        f'<p class="la-note">My scenario counts {len(counted_items)} of {len(extras)} one-off '
+        f'<p class="la-note">Your scenario counts {len(counted_items)} of {len(extras)} one-off '
         f"{'item' if len(extras) == 1 else 'items'}: {html.escape(money(net, signed=True))} "
         "in all.</p>",
         unsafe_allow_html=True,
@@ -441,7 +446,7 @@ st.markdown(
     f"{fmt_date(end)}.</p>",
     unsafe_allow_html=True,
 )
-st.markdown(got_here("my scenario", mine, mine_result, [*listed, "rent", "income",
+st.markdown(got_here("your scenario", mine, mine_result, [*listed, "rent", "income",
                                                         "top-ups from savings"]),
             unsafe_allow_html=True)  # fmt: skip
 st.markdown(got_here("as things are now", now, now_result, [*listed, "rent", "income"]),

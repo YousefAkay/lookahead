@@ -1183,3 +1183,13 @@ def test_home_counts_the_recurring_payments_found_and_confirmed_without_saving(
     text = page_text(at)
     assert f"{len(found)} found · 0 confirmed" in text
     assert re.search(r'href="Recurring\?[^"]*account=synthetic-C', text)
+
+
+def test_the_forecast_what_if_box_links_to_the_plan_calculator(isolated: Path) -> None:
+    """Polish batch 2-2: each of the two what-if tools points to the other."""
+    at = run(FORECAST)
+    at.selectbox[0].set_value("synthetic-B").run()
+    assert not at.exception, at.exception
+    text = page_text(at)
+    assert "Try a change on the simulated futures" in text
+    assert re.search(r'<a href="Scenario[^"]*" target="_self">Plan calculator</a>', text)

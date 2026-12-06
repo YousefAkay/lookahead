@@ -264,11 +264,11 @@ def calculator_chart(
     start_day: object, start_cents: int, now: object, mine: object, buffer_cents: int | None,
     title: str = "End-of-day balance",
 ) -> go.Figure:  # fmt: skip
-    """The scenario calculator's two lines, "as things are now" and "my scenario" (both
-    lookahead.scenario results), from the starting balance, with the buffer and the first day
-    "my scenario" goes below it. Not the forecast's what-if, which is `scenario_chart`."""
+    """The Plan calculator's two lines, "as things are now" and "your scenario" (both
+    lookahead.scenario results), from the starting balance, with the buffer line. Not the
+    forecast's what-if, which is `scenario_chart`."""
     figure = go.Figure()
-    for result, name, meta in ((now, "As things are now", "now"), (mine, "My scenario", "mine")):
+    for result, name, meta in ((now, "As things are now", "now"), (mine, "Your scenario", "mine")):
         days, balances = result.days, result.balances  # type: ignore[attr-defined]
         figure.add_scatter(
             x=[start_day, *days], y=[start_cents / 100, *(c / 100 for c in balances)],
@@ -278,11 +278,8 @@ def calculator_chart(
     if buffer_cents is not None:
         figure.add_hline(y=buffer_cents / 100, line_dash="dash", annotation_text="safety buffer",
                          name="buffer")  # fmt: skip
-    below = getattr(mine, "first_below", None)
-    if below is not None:
-        by_day = dict(zip(mine.days, mine.balances, strict=True))  # type: ignore[attr-defined]
-        figure.add_scatter(x=[below], y=[by_day[below] / 100], mode="markers", meta="first_below",
-                           name="First day below the buffer", marker={"size": 10})  # fmt: skip
+    # no marker for the first day below the buffer: the Forecast page gives the dip date
+    # (polish batch 2-2), so the app shows one
     # The app's chart template has a 16 px top margin and no legend: that clips the title and
     # hides which line is which. Room on top for the title, then the line names in a row under it.
     figure.update_layout(

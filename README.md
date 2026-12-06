@@ -27,10 +27,11 @@ most likely, and how many of the 500 simulated futures go below. "See why" opens
 **Ask.** A question in plain words, answered by code from the stored rows, with every step and the
 rows behind the number. No AI service is used for it.
 
-![Scenario page: two balance lines, as things are now and with less daily spending](docs/img/scenario.png)
+![Plan calculator: two balance lines, as things are now and with another daily spend](docs/img/scenario.png)
 
-**Scenario.** What if everyday spending dropped to $25 a day? The blue line is things as they are
-now, the orange line is the scenario, and the dot is the first day below the buffer.
+**Plan calculator.** What if everyday spending were $25 a day? The blue line is things as they
+are now, the orange line is the scenario. It is a plain calculation; the chance and the day of a
+dip below the buffer come from the Forecast page.
 
 ## Categorizer results
 
@@ -330,9 +331,9 @@ flowchart LR
     K --> L
     M --> L
     M --> P[Home page]
-    D --> N[Scenario calculator: rent, daily spend, income]
+    D --> N[Plan calculator: rent, daily spend, income]
     E --> N
-    N --> O[Scenario page]
+    N --> O[Plan calculator page]
 ```
 
 Since v3, 40% of the futures instead replay the account's own balance changes over past 30-day
@@ -341,7 +342,7 @@ stretches (from today's balance), and fees that repeat are placed on their real 
 Big one-time rows (a tuition payment, a large transfer) are kept out of the weekly draw and listed
 on the page instead, so one event is not repeated every week. Big rows that keep coming back at a
 similar size (deposits, and payments seen 6 or more times a year) are drawn as random arrivals
-instead. The Scenario page is a simpler calculator, not the simulation: it adds up rent, everyday
+instead. The Plan calculator is a simpler calculation, not the simulation: it adds up rent, everyday
 spending and income day by day to an end date, prefilled from the history, to try out a plan.
 
 ## Run it on the demo data

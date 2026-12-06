@@ -34,7 +34,10 @@ APP_PAGES: tuple[AppPage, ...] = (
     ),
     AppPage("Recurring", "pages/4_Recurring.py", "Recurring", "Recurring"),
     AppPage("Forecast", "pages/5_Forecast.py", "Forecast", "Forecast", "Forecast"),
-    AppPage("Scenario", "pages/9_Scenario.py", "Scenario", "Forecast", "Scenario"),
+    # the Plan calculator keeps the Scenario page's file and address, so old links keep working
+    AppPage(
+        "Plan calculator", "pages/9_Scenario.py", "Scenario", "Forecast", "Plan calculator"
+    ),
     AppPage("Budgets", "pages/10_Budgets.py", "Budgets", "Forecast", "Budgets"),
     AppPage("Ask", "pages/11_Ask.py", "Ask", "Ask"),
     AppPage(

@@ -195,7 +195,7 @@ if sim is not None:  # the design's "lowest expected balance" is the middle futu
     k_low = min(range(len(sim.p50)), key=lambda k: (sim.p50[k], k))
     low_day, low_cents = sim.days[k_low], sim.p50[k_low]
     middle_note = "in the middle future"
-spending_per_day = everyday_spend_per_day(forecast)  # the Scenario page prefills the same
+spending_per_day = everyday_spend_per_day(forecast)  # the Plan calculator prefills the same
 buffer_text = html.escape(money_short(forecast.buffer_cents))
 if sim is not None:
     below = round(sim.shortfall_probability * sim.futures)
@@ -426,7 +426,13 @@ scenario_result = None  # set below when a scenario runs; its chart is drawn ful
 what_if, coming_up = st.columns(2, gap="medium")
 with what_if, st.container(border=True, key="card-whatif"):
     st.markdown("<h2>What if…</h2>", unsafe_allow_html=True)
-    st.markdown('<p class="la-note">Try a change. Nothing is saved.</p>', unsafe_allow_html=True)
+    to_plan = html.escape(link_query("/Scenario"))  # the Plan calculator (polish audit item 14)
+    st.markdown(
+        '<p class="la-note">Try a change on the simulated futures. Nothing is saved. For a plain '
+        f'calculation to a date you choose, see the <a href="{to_plan}" target="_self">Plan '
+        "calculator</a>.</p>",
+        unsafe_allow_html=True,
+    )
     if sim is None:
         st.caption("No simulated futures for this account yet.")
     else:

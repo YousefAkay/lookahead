@@ -143,7 +143,7 @@ def test_scenario_chart_shows_its_title_and_names_both_lines() -> None:
     assert full.margin.t >= 60
     assert full.showlegend is True
     assert full.legend.orientation == "h"
-    assert [t.name for t in figure.data] == ["As things are now", "My scenario"]
+    assert [t.name for t in figure.data] == ["As things are now", "Your scenario"]
 
 
 def test_blank_bank_text_shows_a_dash() -> None:

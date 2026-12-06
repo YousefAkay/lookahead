@@ -41,7 +41,8 @@ def main_nav(html: str) -> str:
 @pytest.mark.parametrize(("page", "section"), [
     ("Home", "Home"), ("Since last time", "Home"), ("Transactions", "Transactions"),
     ("To check", "Transactions"), ("Label review", "Transactions"), ("Recurring", "Recurring"),
-    ("Forecast", "Forecast"), ("Scenario", "Forecast"), ("Budgets", "Forecast"), ("Ask", "Ask"),
+    ("Forecast", "Forecast"), ("Plan calculator", "Forecast"), ("Budgets", "Forecast"),
+    ("Ask", "Ask"),
     ("Model report", "How it works"),
     ("Time machine", "How it works"),
 ])  # fmt: skip
@@ -69,9 +70,9 @@ def test_settings_is_a_gear_not_a_word() -> None:
     ("Transactions", [("All", True), ("To check", False), ("Label review", False)]),
     ("To check", [("All", False), ("To check", True), ("Label review", False)]),
     ("Label review", [("All", False), ("To check", False), ("Label review", True)]),
-    ("Forecast", [("Forecast", True), ("Scenario", False), ("Budgets", False)]),
-    ("Scenario", [("Forecast", False), ("Scenario", True), ("Budgets", False)]),
-    ("Budgets", [("Forecast", False), ("Scenario", False), ("Budgets", True)]),
+    ("Forecast", [("Forecast", True), ("Plan calculator", False), ("Budgets", False)]),
+    ("Plan calculator", [("Forecast", False), ("Plan calculator", True), ("Budgets", False)]),
+    ("Budgets", [("Forecast", False), ("Plan calculator", False), ("Budgets", True)]),
     ("Model report", [("Model report", True), ("Time machine", False)]),
     ("Time machine", [("Model report", False), ("Time machine", True)]),
 ])  # fmt: skip
@@ -94,6 +95,10 @@ def test_a_section_with_one_page_has_no_tab_row(page: str) -> None:
 
 def test_every_old_address_still_has_its_page() -> None:
     assert {p.url_path for p in APP_PAGES} == OLD_ADDRESSES
+    # the Plan calculator (polish batch 2-2) keeps the Scenario page's address and file
+    [plan] = [p for p in APP_PAGES if p.name == "Plan calculator"]
+    assert (plan.url_path, plan.file, plan.tab) == ("Scenario", "pages/9_Scenario.py",
+                                                    "Plan calculator")  # fmt: skip
     assert len({p.url_path for p in APP_PAGES}) == len(APP_PAGES)  # no address used twice
 
 
@@ -103,7 +108,7 @@ def test_every_page_file_belongs_to_exactly_one_section() -> None:
     assert sorted(listed) == sorted(files)  # every page listed once, no page lost
     assert all((APP / f).exists() for f in listed)
     assert {p.section for p in APP_PAGES} == set(SECTIONS)  # every section has a page
-    assert section_of("Scenario") == "Forecast"
+    assert section_of("Plan calculator") == "Forecast"
 
 
 @pytest.fixture
@@ -255,12 +260,12 @@ def test_on_a_phone_a_menu_lists_every_page_and_nothing_scrolls_sideways() -> No
     assert ".la-nav, .la-tabs { display: none; }" in narrow
     assert ".la-menu { display: flex; }" in narrow
     assert "overflow-x: auto" not in theme.CSS  # no row of the bar scrolls sideways
-    html = theme.top_bar_html("Scenario", theme.PAGES, None, "Synthetic demo", "data=x")
+    html = theme.top_bar_html("Plan calculator", theme.PAGES, None, "Synthetic demo", "data=x")
     menu = html[html.index('class="la-menu-list"') :]
     for page in APP_PAGES:
         if page.tab is not None or page.url_path in ("", "Recurring", "Ask"):
             assert f'href="{page.url_path or "./"}?data=x"' in menu, page.name
-    assert 'aria-current="page">Scenario<' in menu
+    assert 'aria-current="page">Plan calculator<' in menu
 
 
 def test_on_the_hosted_app_cloud_s_toolbar_has_its_own_strip_above_the_bar() -> None:
