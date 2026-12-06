@@ -181,3 +181,18 @@ def test_a_category_shown_for_a_name_says_so_on_the_page(
     at = asked(question)
     assert answer_of(at).startswith("You spent $"), answer_of(at)
     assert note in [str(c.value) for c in at.caption]
+
+
+@pytest.mark.parametrize(("question", "note"), [
+    ("How much did I spend on groceires last month?",
+     "Showing Groceries (closest match to 'groceires')."),
+    ("Combien j'ai dépensé en épiceri le mois dernier ?",
+     "Résultat pour Épicerie (le plus proche de « épiceri »)."),
+])  # fmt: skip
+def test_a_small_typo_is_answered_with_a_note_on_the_page(
+    isolated: Path, question: str, note: str
+) -> None:
+    """Polish batch 1c: a misspelt category is answered, and the page says which name it used."""
+    at = asked(question)
+    assert answer_of(at).startswith("You spent $"), answer_of(at)
+    assert note in [str(c.value) for c in at.caption]

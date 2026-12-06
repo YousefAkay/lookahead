@@ -178,14 +178,14 @@ with st.container(border=True, key="ask-answer"):
         if isinstance(out.result, Listing):
             st.dataframe(display_table(out.result.rows, display_key), hide_index=True)
         for note in getattr(out.result, "notes", ()):
-            st.caption(note)
+            st.caption(hide(note))
     if out is not None and isinstance(out.result, AskBack) and out.result.candidates:
         for i, name in enumerate(out.result.candidates):
             st.button(hide(name), key=f"pick_{i}", on_click=pick,
                       args=(question, out.result.phrase, name))  # fmt: skip
     if out is not None:
         for note in out.notes:
-            st.caption(note)
+            st.caption(hide(note))
     if asked.show_examples:
         st.markdown('<p class="la-note">Here is what I can answer, for example:</p>',
                     unsafe_allow_html=True)  # fmt: skip

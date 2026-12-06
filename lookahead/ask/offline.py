@@ -30,11 +30,14 @@ from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
+from lookahead.ask import typos
 from lookahead.ask.match import match, plain
 
 # --- What the question's words were used for ---
 
 _USED: ContextVar[Counter[str] | None] = ContextVar("offline_used", default=None)
+# A misspelt word close to several names: the plan becomes "Did you mean ...?" with these.
+_OPTIONS: ContextVar[list[str] | None] = ContextVar("offline_options", default=None)
 
 
 def use(text: str) -> None:
@@ -376,8 +379,11 @@ def use_merchant(q: str, names: Iterable[str]) -> str | None:
 
 
 def _rows(category: str | None, merchant: str | None, period: dict[str, Any] | None,
-          direction: str = "out", instead_of: str | None = None) -> dict[str, Any]:  # fmt: skip
+          direction: str = "out", instead_of: str | None = None,
+          closest_to: str | None = None) -> dict[str, Any]:  # fmt: skip
     step: dict[str, Any] = {"op": "rows", "name": "rows", "direction": direction}
+    if closest_to is not None:
+        step["closest_to"] = closest_to
     if category is not None:
         step["categories"] = [category]
         if instead_of is not None:
@@ -501,7 +507,74 @@ def is_merchant(
     return found.status != "none" and found.how != "close spelling"
 
 
-Subject = tuple[str | None, str | None, str | None]  # category, merchant phrase, instead_of
+# category, merchant phrase, the name a category stands in for, the misspelt word read as a name
+Subject = tuple[str | None, str | None, str | None, str | None]
+
+# Words never read as a typo of a name (polish batch 1c): grammar, numbers, months, limit and
+# period words.
+NO_TYPO = (GRAMMAR | set(NUMBERS) | set(MONTHS) | EDGE_WORDS | VAGUE_SUBJECTS | frozenset(
+    "least most over under above below than less more moins plus last past next this previous "
+    "today yesterday tomorrow day days week weeks month months year years jour jours semaine "
+    "semaines mois annee annees dernier derniere derniers dernieres prochain prochaine".split()
+))  # fmt: skip
+CATEGORY_SPELLINGS: tuple[tuple[str, tuple[str, str]], ...] = tuple(
+    [(w, ("category", c)) for c, ws in CATEGORY_WORDS.items() for w in ws]
+    + [(plain(c), ("category", c)) for c in CATEGORY_WORDS]
+)
+
+
+def _merchant_spellings(names: Iterable[str]) -> list[tuple[str, tuple[str, str]]]:
+    """Each merchant's plain name, and the words only that name has, with the name as stored."""
+    plain_of = {n: plain(n) for n in names if plain(n)}
+    by_plain = {p: n for n, p in plain_of.items()}
+    out = [(p, ("merchant", n)) for n, p in plain_of.items()]
+    for w, owners in _name_words(plain_of.values()).items():
+        if len(owners) == 1:
+            out.append((w, ("merchant", by_plain[next(iter(owners))])))
+    return out
+
+
+def merchant_typos(phrase: str, names: Iterable[str]) -> list[str]:
+    """The merchants a misspelt phrase is a small typo of (the run reads a misspelt merchant with
+    this, as the parser did)."""
+    found = typos.candidates(plain(phrase), _merchant_spellings(names))
+    return [name for _, name in found]
+
+
+def _typo(phrase: str, names: list[str]) -> tuple[str, list[tuple[str, str]]] | None:
+    """(the word read as a typo, the names it is close to), or None. The whole phrase is tried,
+    then its one word that is not grammar, a number, a month, a limit or a period word."""
+    tries = [phrase]
+    words = [w for w in phrase.split() if w not in NO_TYPO]
+    if len(phrase.split()) > 1 and len(words) == 1:
+        tries.append(words[0])
+    for word in tries:
+        if any(ch.isdigit() for ch in word) or all(w in NO_TYPO for w in word.split()):
+            continue
+        found = typos.candidates(word, [*CATEGORY_SPELLINGS, *_merchant_spellings(names)])
+        if found:
+            return word, found
+    return None
+
+
+def _read_typo(phrase: str, names: list[str], around: str) -> Subject | None:
+    """A misspelt name: one candidate is the category or merchant meant (said so in the answer);
+    several are offered back ("Did you mean ...?"); none: not answered."""
+    hit = _typo(phrase, names)
+    if hit is None:
+        return None
+    word, found = hit
+    use(word)
+    if len(found) > 1:
+        _OPTIONS.set([name for _, name in found])
+        return None, None, None, None
+    kind, name = found[0]
+    near = _category(around)
+    if kind == "merchant":
+        return near, word, None, word
+    if near is not None and near != name:
+        return None  # two categories: which one?
+    return name, None, None, word
 
 
 def _subject(
@@ -515,8 +588,9 @@ def _subject(
     looked up in my merchants, ignoring case and accents (polish batches 1b and 1c): a merchant
     answers for the merchant, within a category said beside it; a category word answers for the
     category said beside it, else its own, said so ("No merchant called X; showing Y instead");
-    any other name is not answered. After "to", "from" or "with" the name must be one of my
-    merchants. Every word used is recorded."""
+    a small typo of a category or merchant name answers for it, said so; any other name is not
+    answered. After "to", "from" or "with" the name must be one of my merchants (or a typo of
+    one). Every word used is recorded."""
     names = list(names)
     rest = re.sub(BOUND_PLAIN, " ", rest)  # an amount limit is never a name
     known = known_merchant_name(rest, names)
@@ -525,7 +599,7 @@ def _subject(
         name_words = [w for w in rest.split() if _is_name_word(w, full.split())]
         use(" ".join(name_words))
         left = " ".join(w for w in rest.split() if w not in name_words)
-        return _category(left), phrase, None
+        return _category(left), phrase, None, None
     spend = re.search(SPEND, rest)
     tail = rest[spend.end() :] if spend else rest
     at = re.search(AT, tail)
@@ -542,32 +616,32 @@ def _subject(
         around = tail[: at.start()] + " " + " ".join(after[len(head) :])
         if is_merchant(named, names, aliases):
             use(named)
-            return _category(around), named, None
+            return _category(around), named, None, None
         own = WORD_CATEGORIES.get(named)
-        if own is None:
-            return None  # neither one of my merchants nor a category word: not answered
+        if own is None:  # a small typo of a name, or not answered
+            return _read_typo(named, names, around)
         # a category word that is no merchant of mine: the category said beside it, else its own
         # category, and the answer says which ("on groceries at metro": Groceries)
         use(named)
-        return _category(around) or own, None, named
+        return _category(around) or own, None, named, None
     m = re.search(PREPOSITION, tail)
     phrase = _trim(m.group(2)) if m else ""
     if not phrase:
-        return _category(rest), None, None
+        return _category(rest), None, None, None
     if phrase in VAGUE_SUBJECTS:
-        return None, phrase, None  # "on that": the shape asks which one
+        return None, phrase, None, None  # "on that": the shape asks which one
     if phrase in WORD_CATEGORIES:
         use(phrase)
-        return WORD_CATEGORIES[phrase], None, None
+        return WORD_CATEGORIES[phrase], None, None, None
     assert m is not None
     if m.group(1) not in NAME_PREPOSITIONS:
         category = _category(phrase)
         if category is not None:
-            return category, None, None  # the phrase's other words are checked on their own
+            return category, None, None, None  # the phrase's other words are checked on their own
     if is_merchant(phrase, names, aliases):
         use(phrase)
-        return None, phrase, None
-    return None
+        return None, phrase, None, None
+    return _read_typo(phrase, names, "")
 
 
 def _spending(
@@ -587,18 +661,18 @@ def _spending(
     subject = _subject(q, rest, names, aliases)
     if subject is None:
         return None
-    category, merchant, instead = subject
+    category, merchant, instead, closest = subject
     if merchant is not None and merchant in VAGUE_SUBJECTS:
         return _ask("subject")
     if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
         return _ask("subject")
     income = bool(re.search(INCOME, q)) and category in (None, "Income") and merchant is None
-    rows = _rows(category, merchant, period, "in" if income else "out", instead)
+    rows = _rows(category, merchant, period, "in" if income else "out", instead, closest)
     _direction_words(q, rows["direction"])
     if income and category is None:
         rows["kinds"] = ["income"]
     if category is None and merchant is None and not income and period is None:
-        if not find(TOTAL_WORDS + "|" + MAX_WORDS + "|" + MIN_WORDS, q):
+        if not find(TOTAL_WORDS + "|" + MAX_WORDS + "|" + MIN_WORDS, q) and not _OPTIONS.get():
             return None
     find(r"\b(in total|altogether|en tout|overall|so far|jusqu ici)\b", q)
     if find(r"\b(average|moyenne|on average|en moyenne)\b", q):
@@ -655,8 +729,8 @@ def _list(
     subject = _subject(q, rest, names, aliases)
     if subject is None:
         return None
-    category, merchant, instead = subject
-    rows = _rows(category, merchant, period, instead_of=instead)
+    category, merchant, instead, closest = subject
+    rows = _rows(category, merchant, period, instead_of=instead, closest_to=closest)
     _direction_words(q, rows["direction"])
     _use_limit(rows, raw)
     order = "latest"
@@ -697,8 +771,8 @@ def _count_over(
     subject = _subject(q, rest, names, aliases)
     if subject is None:
         return None
-    category, merchant, instead = subject
-    rows = _rows(category, merchant, period, instead_of=instead)
+    category, merchant, instead, closest = subject
+    rows = _rows(category, merchant, period, instead_of=instead, closest_to=closest)
     _direction_words(q, rows["direction"])
     _use_limit(rows, raw)
     if "max_dollars" not in rows and "min_dollars" not in rows:
@@ -861,6 +935,57 @@ def parse_question(
     names = list(merchants)
     if not q:
         return None
+    plan = _parse(q, question, names, aliases)
+    if plan is not None:
+        _as_written(plan, question)
+    return plan
+
+
+FRENCH = frozenset(
+    "combien j ai je depense depenses chez mes mon ma le la les du des au aux est quel quelle "
+    "quels quelles mois dernier derniere en pour dans sur semaine annee solde sont fois recu "
+    "paye ce cette".split()
+)
+ENGLISH = frozenset(
+    "how much many did i spend spent the my what at on in last month is was were will when "
+    "times this year week".split()
+)
+
+
+def language_of(q: str) -> str:
+    """ "fr" when the question has more French words than English ones."""
+    words = q.split()
+    return "fr" if sum(w in FRENCH for w in words) > sum(w in ENGLISH for w in words) else "en"
+
+
+def _typed_phrase(question: str, phrase: str) -> str:
+    """The phrase as I typed it (case and accents kept), for the note; the plain phrase if it is
+    not found as whole words."""
+    tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)*", question)
+    n = len(phrase.split())
+    for i in range(len(tokens) - n + 1):
+        if plain(" ".join(tokens[i : i + n])) == phrase:
+            return " ".join(tokens[i : i + n])
+    return phrase
+
+
+def _as_written(plan: dict[str, Any], question: str) -> None:
+    """A misspelt word in the plan as I typed it, and the question's language for the notes."""
+    for step in plan["steps"]:
+        closest = step.get("closest_to")
+        if closest is not None:
+            typed = _typed_phrase(question, closest)
+            step["closest_to"] = typed
+            if step.get("merchants") == [closest]:
+                step["merchants"] = [typed]
+            plan["language"] = language_of(plain(question))
+        if step.get("about") == "did_you_mean":
+            plan["language"] = language_of(plain(question))
+
+
+def _parse(
+    q: str, question: str, names: list[str], aliases: Mapping[str, str] | None
+) -> dict[str, Any] | None:
     if any(re.search(p, q) for p in ADVICE):
         return {"steps": [{"op": "cannot_answer", "reason": "advice"}]}
     if any(re.search(p, q) for p in NOT_IN_DATA):
@@ -869,14 +994,18 @@ def parse_question(
         return None
     for shape in SHAPES:
         used: Counter[str] = Counter()
-        token = _USED.set(used)
+        token, asked = _USED.set(used), _OPTIONS.set(None)
         try:
             plan = shape(q, question, names, aliases)
+            options = _OPTIONS.get()
         finally:
             _USED.reset(token)
+            _OPTIONS.reset(asked)
         if plan is None:
             continue
         if _answers(plan) and unused_words(question, used):
             return None  # fail closed: part of the question would be left out
+        if options:  # a misspelt word close to several names: which one?
+            return {"steps": [{"op": "clarify", "about": "did_you_mean", "options": options}]}
         return plan
     return None

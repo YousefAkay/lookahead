@@ -186,7 +186,11 @@ def test_refusals_and_ask_backs_are_fixed_sentences() -> None:
             f"1. {sentence}"
         ]
     for about, sentence in CLARIFY.items():
-        assert plan_words(parse(plan({"op": "clarify", "about": about}))) == [f"1. {sentence}"]
+        # "did you mean" carries its options: names the run checks against my data and the
+        # category list before it shows them (polish batch 1c)
+        options = {"options": ["Groceries", "Cash"]} if about == "did_you_mean" else {}
+        step = {"op": "clarify", "about": about} | options
+        assert plan_words(parse(plan(step))) == [f"1. {sentence}"]
 
 
 def test_the_plan_cannot_carry_free_text_to_the_page() -> None:

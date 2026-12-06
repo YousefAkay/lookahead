@@ -32,7 +32,15 @@ from lookahead.ask.plan import (
     Rows,
     Top,
 )
-from lookahead.ask.words import CLARIFY, REFUSALS, instead_note, plan_words
+from lookahead.ask.words import (
+    CLARIFY,
+    REFUSALS,
+    closest_note,
+    did_you_mean,
+    instead_note,
+    plan_words,
+)
+from lookahead.taxonomy import CATEGORIES
 from lookahead.views import has_categories, transactions
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -133,9 +141,13 @@ class AskBack:
     about: str
     candidates: tuple[str, ...] = ()  # several merchants matched: pick one
     phrase: str = ""
+    options: tuple[str, ...] = ()  # did_you_mean: the names a misspelt word is close to
+    language: str = "en"
 
     @property
     def message(self) -> str:
+        if self.options:
+            return did_you_mean(list(self.options), self.language)
         if self.candidates:
             return f"More than one merchant matches “{self.phrase}”. Which one do you mean?"
         return CLARIFY[self.about]
@@ -159,6 +171,7 @@ class Outcome:
     values: dict[str, Any] = field(default_factory=dict)  # every step's result, by name
     notes: list[str] = field(default_factory=list)
     matches: list[Match] = field(default_factory=list)
+    language: str = "en"  # the question's, for the notes
 
 
 class Stop(Exception):
@@ -185,6 +198,10 @@ def _rows(step: Rows, ctx: Context, out: Outcome) -> RowSet:
         note = instead_note(step.instead_of, step.categories[0])
         if note not in out.notes:
             out.notes.append(note)
+    if step.closest_to is not None and not step.merchants:  # a misspelt category: say so
+        note = closest_note(step.closest_to, step.categories[0], out.language)
+        if note not in out.notes:
+            out.notes.append(note)
     df = ctx.all_rows()
     if span.empty:
         df = df.iloc[0:0]
@@ -202,7 +219,7 @@ def _rows(step: Rows, ctx: Context, out: Outcome) -> RowSet:
     if step.categories:
         df = df[df["category"].isin(step.categories)]
     if step.merchants:
-        names = [_merchant(p, ctx, out) for p in step.merchants]
+        names = [_merchant(p, ctx, out, typo=p == step.closest_to) for p in step.merchants]
         df = df[df["merchant"].isin(names)]
     size = df["amount_cents"].abs()
     if step.min_dollars is not None:
@@ -213,7 +230,18 @@ def _rows(step: Rows, ctx: Context, out: Outcome) -> RowSet:
     return RowSet(step.name, df.reset_index(drop=True), step.direction, span)
 
 
-def _merchant(phrase: str, ctx: Context, out: Outcome) -> str:
+def _merchant(phrase: str, ctx: Context, out: Outcome, typo: bool = False) -> str:
+    if typo:  # a misspelt merchant: read the way the parser read it, and said so
+        from lookahead.ask.offline import merchant_typos
+
+        found = merchant_typos(phrase, ctx.merchant_names())
+        if len(found) != 1:
+            raise Stop("refused", Refusal("unsupported"))
+        out.matches.append(Match(phrase, "one", (found[0],), "closest match"))
+        note = closest_note(phrase, found[0], out.language)
+        if note not in out.notes:
+            out.notes.append(note)
+        return found[0]
     if phrase in ctx.choices:
         chosen = ctx.choices[phrase]
         out.matches.append(Match(phrase, "one", (chosen,), "your pick"))
@@ -336,7 +364,7 @@ ENGINE_BLOCKS: dict[str, Engine] = {}  # forecast, whatif, budget, safe_to_spend
 
 def run(plan: Plan, ctx: Context) -> Outcome:
     """Every step in order. A refusal, an ask-back or a name not found ends the run early."""
-    out = Outcome("answer", None, plan_words(plan))
+    out = Outcome("answer", None, plan_words(plan), language=plan.language)
     try:
         for step in plan.steps:
             out.values[step.name] = _step(step, ctx, out)
@@ -352,6 +380,13 @@ def _step(step: Any, ctx: Context, out: Outcome) -> Any:
     if isinstance(step, CannotAnswer):
         raise Stop("refused", Refusal(step.reason))
     if isinstance(step, Clarify):
+        if step.about == "did_you_mean":
+            # only names that are a category or one of my merchants are ever shown
+            known = set(CATEGORIES) | set(ctx.merchant_names())
+            if not all(o in known for o in step.options):
+                raise Stop("refused", Refusal("unsupported"))
+            raise Stop("clarify", AskBack(step.about, options=tuple(step.options),
+                                          language=out.language))  # fmt: skip
         raise Stop("clarify", AskBack(step.about))
     if isinstance(step, Rows):
         return _rows(step, ctx, out)

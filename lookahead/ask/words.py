@@ -52,6 +52,27 @@ CLARIFY: dict[str, str] = {
     "period": "Which period do you mean? Try asking again with a month, a year or 'last month'.",
     "amount": "Which amount do you mean? Try asking again with a dollar figure.",
     "which_one": "That could mean more than one thing. Try asking again more precisely.",
+    "did_you_mean": "Ask which of the names close to the word was meant.",
+}
+# Category names in French, for the notes said in a French question's language.
+CATEGORY_FR: dict[str, str] = {
+    "Income": "Revenus",
+    "Rent & housing": "Loyer et logement",
+    "Groceries": "Épicerie",
+    "Restaurants & cafés": "Restaurants et cafés",
+    "Food delivery": "Livraison de repas",
+    "Transport": "Transport",
+    "Phone, internet & utilities": "Téléphone, internet et services",
+    "Subscriptions": "Abonnements",
+    "Shopping": "Magasinage",
+    "Health & pharmacy": "Santé et pharmacie",
+    "Personal care": "Soins personnels",
+    "Education": "Études",
+    "Entertainment": "Divertissement",
+    "Gifts & donations": "Cadeaux et dons",
+    "Transfers": "Virements",
+    "Fees & interest": "Frais et intérêts",
+    "Cash": "Argent comptant",
 }
 # Examples the offline parser answers (every chip is tested on the demo data). What-ifs and
 # comparisons are added when the LLM is on (step 8).
@@ -175,12 +196,35 @@ def instead_note(phrase: str, category: str) -> str:
     return f"No merchant called {phrase}; showing {category} instead."
 
 
+def shown_name(name: str, language: str) -> str:
+    """A category in the question's language (French names for a French question); a merchant
+    as it is."""
+    return CATEGORY_FR.get(name, name) if language == "fr" else name
+
+
+def closest_note(phrase: str, name: str, language: str) -> str:
+    """Said whenever a misspelt word is read as the one name it is close to (polish batch 1c)."""
+    if language == "fr":
+        return f"Résultat pour {shown_name(name, language)} (le plus proche de « {phrase} »)."
+    return f"Showing {name} (closest match to '{phrase}')."
+
+
+def did_you_mean(options: list[str], language: str) -> str:
+    """Asked when a misspelt word is close to two or more names."""
+    shown = [shown_name(o, language) for o in options]
+    if language == "fr":
+        return f"Vouliez-vous dire {', '.join(shown[:-1])} ou {shown[-1]} ?"
+    return f"Did you mean {', '.join(shown[:-1])} or {shown[-1]}?"
+
+
 def _rows(s: Rows) -> str:
     direction = {"out": "money out", "in": "money in", "both": "money in and out"}[s.direction]
     parts = [f"Find {direction}"]
     if s.categories:
         parts.append(f"in {' or '.join(s.categories)}")
-    if s.merchants:
+    if s.merchants and s.closest_to is not None:
+        parts.append(f"at the merchant closest to {quoted(s.closest_to)}")
+    elif s.merchants:
         parts.append(f"at merchants matching {' or '.join(quoted(m) for m in s.merchants)}")
     if s.kinds:
         parts.append(f"of kind {' or '.join(s.kinds)}")

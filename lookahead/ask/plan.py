@@ -163,6 +163,10 @@ class Rows(Strict):
     # instead: the name's own category word ("at metro") or a category said before it ("on
     # groceries at lumenwick"); the answer says so (polish batches 1b and 1c).
     instead_of: Phrase | None = None
+    # A word I misspelt, read as the one category or merchant it is a small typo of (polish
+    # batch 1c): the category in `categories`, or the word itself in `merchants`, which the run
+    # resolves the same way; the answer always says which name it used.
+    closest_to: Phrase | None = None
 
     @model_validator(mode="after")
     def _range(self) -> "Rows":
@@ -171,6 +175,13 @@ class Rows(Strict):
             raise ValueError("max_dollars must not be below min_dollars")
         if self.instead_of is not None and (len(self.categories) != 1 or self.merchants):
             raise ValueError("instead_of needs exactly one category and no merchant")
+        if self.closest_to is not None:
+            if self.instead_of is not None:
+                raise ValueError("closest_to and instead_of do not go together")
+            typo_merchant = self.merchants == [self.closest_to] and len(self.categories) <= 1
+            typo_category = not self.merchants and len(self.categories) == 1
+            if not (typo_merchant or typo_category):
+                raise ValueError("closest_to needs one category, or itself as the one merchant")
         return self
 
 
@@ -321,7 +332,16 @@ class CannotAnswer(Strict):
 class Clarify(Strict):
     op: Literal["clarify"]
     name: Name = "answer"
-    about: Literal["subject", "period", "amount", "which_one"]
+    about: Literal["subject", "period", "amount", "which_one", "did_you_mean"]
+    # did_you_mean only: the categories or merchants a misspelt word is close to; the run shows
+    # only those that are a category or one of my merchants
+    options: list[Phrase] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def _options(self) -> "Clarify":
+        if (self.about == "did_you_mean") != (len(self.options) >= 2):
+            raise ValueError("did_you_mean needs two or more options, and only it has options")
+        return self
 
 
 Step = Annotated[
@@ -344,6 +364,8 @@ Step = Annotated[
 
 class Plan(Strict):
     steps: list[Step] = Field(min_length=1, max_length=MAX_STEPS)
+    # The question's language, for the notes the run adds ("Showing X (closest match to ...)")
+    language: Literal["en", "fr"] = "en"
 
 
 # --- Types, for the whole-plan check ---
@@ -488,6 +510,8 @@ def phrases(plan: Plan) -> list[str]:
             out.extend(step.merchants)
             if step.instead_of:
                 out.append(step.instead_of)
+            if step.closest_to and step.closest_to not in step.merchants:
+                out.append(step.closest_to)
         elif isinstance(step, Recurring) and step.find:
             out.append(step.find)
         elif isinstance(step, WhatIf):
