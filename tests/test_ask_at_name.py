@@ -483,3 +483,95 @@ def test_a_merchant_then_a_category_answers_within_the_category(
     assert data["steps"][0]["categories"] == ["Groceries"]
     assert data["steps"][0]["merchants"] == ["metro"]
     assert run(parse(data), ctx).result.value == 10_000
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I make last month?",  # money in or out: not said
+    "How much did the bank charge me last month?",  # a bank, but no fee category asked
+    "Combien j'ai payé à la banque le mois dernier ?",
+    "How much were the bills last month?",  # which bills
+    "How much will I pay this month?",  # the future, not my rows
+    "How much am I going to spend this month?",
+    "Combien je vais dépenser ce mois-ci ?",
+])  # fmt: skip
+def test_words_with_a_meaning_are_never_grammar(tmp_path: Path, question: str) -> None:
+    """Review round 8, B1: "make", "bank", "bill", "will", "going" change what is asked, so a
+    plan that does not use them is not answered."""
+    not_answered(question, Context(build(tmp_path / "g.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize("question", [
+    "What were my largest and smallest purchases overall?",
+    "What's my average and my biggest purchase overall?",
+    "Quel est mon plus gros et mon plus petit achat ?",
+])  # fmt: skip
+def test_two_measures_in_one_question_are_not_answered(tmp_path: Path, question: str) -> None:
+    """Review round 8, B2: only the measure the plan uses is read, so the other one is left."""
+    not_answered(question, Context(build(tmp_path / "t.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I pay to June?",
+    "How much did I get from April?",
+    "How much did I spend with August last month?",
+    "Combien j'ai envoyé à Juin ?",
+])  # fmt: skip
+def test_a_month_after_to_from_or_with_is_a_person(tmp_path: Path, question: str) -> None:
+    """Review round 8, B3: "to June" is someone, never the month of June."""
+    not_answered(question, Context(build(tmp_path / "j.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize(("question", "limit"), [
+    ("Show my purchases over $1,000", 20),
+    ("Show my purchases over $1 000", 20),
+    ("Show my purchases over $40.50", 20),
+    ("Show my purchases over 12,50 $", 20),
+    ("Show my purchases in the last 3 months", 20),
+    ("Show my 5 purchases over $40", 5),
+    ("Show my purchases over 1 000,00 $", 20),
+])  # fmt: skip
+def test_the_amount_or_the_period_never_sets_how_many_rows(
+    tmp_path: Path, question: str, limit: int
+) -> None:
+    """Review round 8, B4: the digits of "$1,000", "$40.50" or "the last 3 months" are not the
+    number of rows to list (before, "$1,000" listed 1 row and "$40.50" 50)."""
+    ctx = Context(build(tmp_path / "l.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    steps = plan_for(question, ctx)["steps"]
+    assert steps[-1]["op"] == "list" and steps[-1]["limit"] == limit, steps
+
+
+@pytest.mark.parametrize("question", [
+    "At metro, how much did I spend last month?",
+    "Chez metro, combien j'ai dépensé le mois dernier ?",
+    "How much did I pay to metro last month?",
+])  # fmt: skip
+def test_a_name_first_or_after_to_takes_the_same_two_paths(tmp_path: Path, question: str) -> None:
+    """Review round 8, N1: the name before the spend word, or after "to", is the merchant when
+    there is one, else the category with the note (never the category silently)."""
+    shop = Context(build(tmp_path / "m.db", TRANSPORT_ROWS + METRO_STORE), ACCOUNT, TODAY)
+    out = run(parse(plan_for(question, shop)), shop)
+    assert out.result.value == 10_000 and NOTE not in out.notes
+    none = Context(build(tmp_path / "c.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    out = run(parse(plan_for(question, none)), none)
+    assert out.result.value == 10_800 and NOTE in out.notes
+
+
+@pytest.mark.parametrize("question", [
+    "Which day do I spend the least and the most?",
+    "Quel jour je dépense le moins et le plus ?",
+])  # fmt: skip
+def test_least_and_most_together_are_not_answered(tmp_path: Path, question: str) -> None:
+    """Review round 8, N4: "most" is read only when the plan shows the highest."""
+    not_answered(question, Context(build(tmp_path / "d.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize("question", [
+    "Which 3 merchants did I spend the most at in September?",
+    "How much did I spend in September?",
+])  # fmt: skip
+def test_a_month_after_in_stays_the_period(tmp_path: Path, question: str) -> None:
+    """The month is a person only when "to / from / with / at" is the word right before it;
+    "the most at in September" keeps September as the period."""
+    ctx = Context(build(tmp_path / "s.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
+    rows = plan_for(question, ctx)["steps"][0]
+    assert rows["period"] == {"kind": "named_month", "month": 9}

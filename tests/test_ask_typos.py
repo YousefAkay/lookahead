@@ -211,3 +211,22 @@ def test_the_plan_checks_hold_closest_to() -> None:
             parse({"steps": [bad, total]})
     with pytest.raises(PlanError):
         parse({"steps": [{"op": "clarify", "about": "did_you_mean", "options": ["Groceries"]}]})
+
+
+def test_a_period_word_typo_outside_the_period_is_not_answered(ctx: Context) -> None:
+    """Review round 8, N5: "per weeek" is corrected only if the period itself uses the word;
+    here the period is "last month", so "weeek" stays unused and nothing is answered."""
+    question = "What's my average per weeek on groceries last month?"
+    assert parse_question(question, ctx.merchant_names(), ctx.aliases()) is None
+
+
+@pytest.mark.parametrize(("question", "word"), [
+    ("Combien j'ai dépensé en épicerie en jiun ?", "juin"),
+    ("Combien j'ai dépensé en épicerie en mras ?", "mars"),
+    ("Combien j'ai dépensé en épicerie en aotu ?", "aout"),
+])  # fmt: skip
+def test_the_short_french_months_are_candidates_too(ctx: Context, question: str, word: str) -> None:
+    """Review round 8, N6: "mars", "juin", "août" were missing from the period words."""
+    data = parse_question(question, ctx.merchant_names(), ctx.aliases())
+    assert data is not None and data["steps"][0]["period_word"] == word
+    check_phrases(parse(data), question)

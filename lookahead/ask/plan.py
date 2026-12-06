@@ -146,7 +146,8 @@ Name = Annotated[str, Field(pattern=NAME_PATTERN)]
 # Month names and period words a misspelt word can be read as (polish batch 1c), made plain.
 PERIOD_TYPO_WORDS: tuple[str, ...] = (
     "january", "february", "march", "april", "june", "july", "august", "september", "october",
-    "november", "december", "janvier", "fevrier", "avril", "juillet", "septembre", "octobre",
+    "november", "december", "janvier", "fevrier", "mars", "avril", "juin", "juillet", "aout",
+    "septembre", "octobre",
     "novembre", "decembre", "month", "months", "week", "weeks", "year", "years", "mois",
     "semaine", "semaines", "annee", "annees",
 )  # fmt: skip

@@ -62,15 +62,17 @@ def find(pattern: str, text: str) -> re.Match[str] | None:
 # total"-type words that leave a total unchanged. Anything else must be used by the plan.
 GRAMMAR = frozenset(
     "how much many what whats s did do does done doing i ive ve im m me my mine myself was were "
-    "is are be been am will would could can you please tell the a an of in on at to for from "
-    "with by and so far total altogether overall all money there have has had go going goes "
-    "purchase purchases transaction transactions payment payments expense expenses "
-    "order orders bill bills show which make bank lol "
+    "is are be been am the a an of in on at to for from with by and so far total altogether "
+    "overall all money there have has had show which lol "
     "combien j ai je de du des d le la les l mon ma mes en au aux a ce cet cette ci est c "
-    "pour sur dans chez par et y il tout jusqu ici argent quel quelle quels quelles sont sera "
-    "serait ou achat achats paiement paiements suis alle allee went commande commandes "
-    "facture factures banque".split()
+    "pour sur dans chez par et y il tout jusqu ici argent quel quelle quels quelles sont "
+    "ou suis alle allee went".split()
 )
+# Asking politely changes nothing: "can you tell me", "please".
+POLITE = r"\b(?:can|could|would) you(?: please)?(?: tell me)?\b|\bplease\b|\btell me\b"
+# Words that name a purchase: used by the shapes that read rows ("my biggest order").
+PURCHASE_NOUNS = (r"\b(purchases?|transactions?|payments?|expenses?|orders?|achats?|paiements?|"
+                  r"commandes?|depenses?)\b")  # fmt: skip
 _THOUSANDS = r"(?<=\d)[ \u00a0,](?=\d{3}\b)"
 
 
@@ -206,6 +208,8 @@ def period_of(q: str) -> tuple[dict[str, Any] | None, str]:
                 "month": "months", "mois": "months"}[m.group(2)]  # fmt: skip
         return {"kind": f"last_n_{unit}", "n": n}, q[: m.start()] + q[m.end() :]
     m = re.search(rf"\b(?:in|en|during|for|pour|of|de|d)? ?({MONTH_RE})(?: (\d{{4}}))?\b", q)
+    if m and re.search(r"\b(to|from|with|a|avec|at|chez)\s*$", q[: m.start(1)]):
+        m = None  # "paid to June", "envoyé à Juin": a person, so the month is left unused
     if m and not (m.group(1) == "may" and not m.group(2) and not re.search(r"\bin may\b", q)):
         use(m.group(0))
         month = MONTHS[m.group(1)]
@@ -429,6 +433,20 @@ def _direction_words(q: str, direction: str) -> None:
     find(INCOME if direction == "in" else SPEND_OUT, q)
 
 
+def _row_words(q: str, rows: dict[str, Any]) -> None:
+    """Words the rows themselves account for: the money's direction, a purchase noun, "bill"
+    with a category ("my grocery bill"), "bank" with bank fees, "did I go" for spending at a
+    place. "make" is only read by the count and list shapes ("purchases did I make")."""
+    _direction_words(q, rows["direction"])
+    find(PURCHASE_NOUNS, q)
+    if rows.get("categories"):
+        find(r"\b(bills?|factures?)\b", q)
+    if rows.get("categories") == ["Fees & interest"]:
+        find(r"\b(bank|banque)\b", q)
+    if rows["direction"] == "out":
+        find(r"\b(did i go|go|goes)\b", q)
+
+
 # An amount as a limit: "at most $40" is a ceiling, "at least $40" a floor (polish batch 1c review:
 # once "at least" / "at most" were no longer read as a merchant name, they had to be read here).
 # They count only right before a dollar amount ("at most $40", "au plus 40 $", "at least 40
@@ -446,16 +464,9 @@ def _typed(raw: str) -> str:
     return " ".join(raw.casefold().split())
 
 
-def _limit(raw: str) -> str | None:
-    """Which limit the amount is: "max_dollars", "min_dollars", or None. Read in the question as
-    typed (lowercased), since "at most $X" needs its dollar sign; none of these words has an
-    accent."""
-    found = _limit_words(raw)
-    return found[0] if found else None
-
-
 def _limit_words(raw: str) -> tuple[str, str] | None:
-    """(the limit, its words without the amount)."""
+    """(the limit, its words without the amount). Read in the question as typed (lowercased),
+    since "at most $X" needs its dollar sign; none of these words has an accent."""
     typed = _typed(raw)
     for kind, pattern in (("max_dollars", AT_MOST), ("min_dollars", AT_LEAST)):
         m = re.search(pattern, typed)
@@ -498,6 +509,8 @@ AT = r"\b(?:at|chez)\b "
 AFTER_AT = frozenset("at chez on in en pour sur dans for to from with".split())
 # After these, a name must be one of my merchants (a person, "to Sam", is never answered).
 NAME_PREPOSITIONS = frozenset("to from with".split())
+# A name written first ("At Metro, how much did I spend?") ends where the question starts.
+QUESTION_WORDS = frozenset("how what whats combien quel quelle quels quelles".split())
 PREPOSITION = r"\b(to|from|with|au|aux|on|in|for|en|pour|sur|dans)\b (.+)$"
 
 
@@ -606,12 +619,14 @@ def _subject(
         return _category(left), phrase, None, None
     spend = re.search(SPEND, rest)
     tail = rest[spend.end() :] if spend else rest
+    if re.search(AT, rest[: spend.start()] if spend else ""):
+        tail = rest  # "At Metro, how much did I spend": the name comes first
     at = re.search(AT, tail)
     if at is not None:
         after = tail[at.end() :].split()
         head: list[str] = []
         for w in after:
-            if w in AFTER_AT:
+            if w in AFTER_AT or w in QUESTION_WORDS:  # "At Metro, how much...": the name ends
                 break
             head.append(w)
         named = _trim(" ".join(head))
@@ -634,10 +649,15 @@ def _subject(
         return _category(rest), None, None, None
     if phrase in VAGUE_SUBJECTS:
         return None, phrase, None, None  # "on that": the shape asks which one
+    assert m is not None
     if phrase in WORD_CATEGORIES:
         use(phrase)
+        if m.group(1) in NAME_PREPOSITIONS and not is_merchant(phrase, names, aliases):
+            # "paid to metro": a name; no such merchant, so the category is shown and said
+            return WORD_CATEGORIES[phrase], None, phrase, None
+        if m.group(1) in NAME_PREPOSITIONS:
+            return None, phrase, None, None
         return WORD_CATEGORIES[phrase], None, None, None
-    assert m is not None
     if m.group(1) not in NAME_PREPOSITIONS:
         category = _category(phrase)
         if category is not None:
@@ -672,13 +692,14 @@ def _spending(
         return _ask("subject")
     income = bool(re.search(INCOME, q)) and category in (None, "Income") and merchant is None
     rows = _rows(category, merchant, period, "in" if income else "out", instead, closest)
-    _direction_words(q, rows["direction"])
+    _row_words(q, rows)
     if income and category is None:
         rows["kinds"] = ["income"]
     if category is None and merchant is None and not income and period is None:
-        if not find(TOTAL_WORDS + "|" + MAX_WORDS + "|" + MIN_WORDS, q) and not _OPTIONS.get():
+        gate = TOTAL_WORDS + "|" + MAX_WORDS + "|" + MIN_WORDS
+        if not re.search(gate, q) and not _OPTIONS.get():
             return None
-    find(r"\b(in total|altogether|en tout|overall|so far|jusqu ici)\b", q)
+    find(r"\b(in total|altogether|en tout|overall|so far|jusqu ici|everything)\b", q)
     if find(r"\b(average|moyenne|on average|en moyenne)\b", q):
         weekly = find(r"\b(weekly|a week|per week|par semaine|week|semaine)\b", q)
         by = "week" if weekly else "month"
@@ -696,7 +717,8 @@ def _spending(
             unit, "weekday"
         )
         order = "lowest" if find(r"\b(least|moins)\b", q) else "highest"
-        find(r"\b(most|le plus)\b", q)
+        if order == "highest":
+            find(r"\b(most|le plus)\b", q)
         return {"steps": [rows, {"op": "group", "name": "by_" + by, "source": "rows", "by": by},
                           {"op": "top", "name": "answer", "source": "by_" + by, "n": 1,
                            "order": order}]}  # fmt: skip
@@ -736,7 +758,8 @@ def _list(
         return None
     category, merchant, instead, closest = subject
     rows = _rows(category, merchant, period, instead_of=instead, closest_to=closest)
-    _direction_words(q, rows["direction"])
+    _row_words(q, rows)
+    find(r"\b(did i make|i made)\b", q)
     _use_limit(rows, raw)
     order = "latest"
     if find(r"\b(largest|biggest|plus gros)\b", q):
@@ -750,13 +773,16 @@ def _list(
         use(several.group(0))
         limit = _num(several.group(1)) or 20
     else:
-        amount = dollars_of(raw)
-        for n in re.finditer(rf"\b(?:(?:at most|up to|au plus) )?{NUM}\b", q):
-            digits = n.group(1)
-            if (digits.isdigit() and int(digits) <= 200
-                    and (amount is None or int(digits) != amount)):  # fmt: skip
+        # the numbers left once the period and the amount are taken out ("$1,000", "$40.50",
+        # "the last 3 months" never set the number of rows)
+        left = re.sub(r"(?<=\d) (?=\d{3}\b)", "", rest)
+        found = _amount(raw)
+        if found is not None:
+            left = re.sub(rf"\b{re.escape(plain(found[1]))}\b", " ", left, count=1)
+        for n in re.finditer(rf"\b(?:(?:at most|up to|au plus) )?{NUM}\b", left):
+            if n.group(1).isdigit() and int(n.group(1)) <= 200:
                 use(n.group(0))
-                limit = int(digits)
+                limit = int(n.group(1))
                 break
     return {"steps": [rows, {"op": "list", "name": "answer", "source": "rows", "order": order,
                              "limit": max(1, min(limit, 200))}]}  # fmt: skip
@@ -778,7 +804,8 @@ def _count_over(
         return None
     category, merchant, instead, closest = subject
     rows = _rows(category, merchant, period, instead_of=instead, closest_to=closest)
-    _direction_words(q, rows["direction"])
+    _row_words(q, rows)
+    find(r"\b(did i make|i made)\b", q)
     _use_limit(rows, raw)
     if "max_dollars" not in rows and "min_dollars" not in rows:
         rows["min_dollars"] = use_dollars(raw)
@@ -842,7 +869,7 @@ def _forecast(
     if re.search(dip, q) and re.search(below, q):
         find(dip, q)
         find(below, q)
-        find(r"\b(dip|fall|drop|passer|tomber|balance|solde|goes|go)\b", q)
+        find(r"\b(dip|fall|drop|passer|tomber|balance|solde|goes|go|going|will)\b", q)
         step: dict[str, Any] = {"op": "forecast", "name": "answer", "measure": "chance_below"}
         if find(r"\b(zero|0|negative|overdraft|negatif|zero dollars?)\b", q):
             step["below"] = {"dollars": 0}
@@ -859,7 +886,7 @@ def _forecast(
     lowest = r"\b(lowest( point)?|minimum|plus bas|how low)\b"
     if re.search(lowest, q) and re.search(r"\b(balance|solde)\b", q):
         find(lowest, q)
-        find(r"\b(balance|solde|get|be)\b", q)
+        find(r"\b(balance|solde|get|be|going to be|will be|will|sera)\b", q)
         step = {"op": "forecast", "name": "answer", "measure": "lowest"}
         until = _window(q)
         if until is not None:
@@ -871,6 +898,7 @@ def _forecast(
         if day is None:
             return None
         find(have, q)
+        find(r"\b(will|be|going to be|sera|serait)\b", q)
         return {"steps": [{"op": "forecast", "name": "answer", "measure": "balance_on",
                            "on": day}]}  # fmt: skip
     return None
@@ -882,8 +910,8 @@ def _budget(
     if not find(r"\bbudgets?\b", q):
         return None
     find(
-        r"\b(on track|status|looking|look|go over|going over|blow|this month|ce mois( ci)?|"
-        r"ou en est|en est)\b",
+        r"\b(on track|status|looking|look|go over|going over|going to blow|blow|will i|"
+        r"this month|ce mois( ci)?|ou en est|en est|am i going|going)\b",
         q,
     )
     step: dict[str, Any] = {"op": "budget", "name": "answer"}
@@ -898,6 +926,7 @@ def _safe(
 ) -> dict[str, Any] | None:
     if find(r"\bsafe(ly)? to spend\b|\bhow much can i (safely )?spend\b|\bcombien (puis je|"
             r"je peux) depenser\b|\bdepenser sans risque\b", q):  # fmt: skip
+        find(r"\b(can|puis|peux)\b", q)
         find(
             r"\b(per day|a day|par jour|until payday|jusqu a la paie|without going (under|below) "
             r"my (safety )?buffer|sans passer sous (mon|le) coussin)\b",
@@ -1030,7 +1059,8 @@ def _period_typo(q: str, names: list[str]) -> tuple[str, list[str]] | None:
 
 
 FRENCH_PERIOD = frozenset(
-    "janvier fevrier avril juillet septembre octobre novembre decembre mois semaine semaines "
+    "janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre mois semaine "
+    "semaines "
     "annee annees".split()
 )
 SINGULAR = {"months": "month", "weeks": "week", "years": "year", "semaines": "semaine",
@@ -1065,12 +1095,24 @@ def _parse(
     plan = _shapes(re.sub(swap, found[0], q, count=1), question,
                    re.sub(swap, found[0], checked, count=1), names, aliases)  # fmt: skip
     rows = [s for s in (plan or {"steps": []})["steps"] if s.get("op") == "rows"]
-    if not rows or "period" not in rows[0]:
+    if not rows or "period" not in rows[0] or not _in_period(re.sub(swap, found[0], q, count=1),
+                                                             found[0]):  # fmt: skip
         return None
     if len(found) > 1:
         return {"steps": [{"op": "clarify", "about": "did_you_mean", "options": found}]}
     rows[0]["period_closest_to"], rows[0]["period_word"] = word, found[0]
     return plan
+
+
+def _in_period(q: str, word: str) -> bool:
+    """Does the period read in `q` use `word`?"""
+    used: Counter[str] = Counter()
+    token = _USED.set(used)
+    try:
+        period_of(q)
+    finally:
+        _USED.reset(token)
+    return used[word] > 0
 
 
 def _shapes(
@@ -1082,6 +1124,7 @@ def _shapes(
         used: Counter[str] = Counter()
         token, asked = _USED.set(used), _OPTIONS.set(None)
         try:
+            find(POLITE, q)
             plan = shape(q, question, names, aliases)
             options = _OPTIONS.get()
         finally:
