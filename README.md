@@ -29,8 +29,8 @@ rows behind the number. No AI service is used for it.
 
 ![Plan calculator: two balance lines, as things are now and with another daily spend](docs/img/scenario.png)
 
-**Plan calculator.** What if everyday spending were $25 a day? The blue line is things as they
-are now, the orange line is the scenario. It is a plain calculation; the chance and the day of a
+**Plan calculator.** Everyday spending set to $25 a day, to a chosen end date. The blue line is
+things as they are now, the orange line is the scenario. It is a plain calculation; the chance and the day of a
 dip below the buffer come from the Forecast page.
 
 ## Categorizer results

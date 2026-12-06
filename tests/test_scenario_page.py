@@ -1,5 +1,5 @@
-"""The Scenario page ("what if I spend X a day"): it loads on the synthetic demo and on an empty
-database, and says it is not a forecast. Made-up data only."""
+"""The Plan calculator, once the Scenario page ("what if I spend X a day"): it loads on the
+synthetic demo and on an empty database, and says it is not a forecast. Made-up data only."""
 
 import re
 from datetime import date, timedelta
@@ -49,7 +49,8 @@ def test_the_page_loads_on_the_demo_and_says_it_is_not_a_forecast() -> None:
     assert 'href="Scenario' in text  # in the top bar
     assert len(at.get("plotly_chart")) == 1
     assert "<h1>Plan calculator</h1>" in text  # polish batch 2-2
-    assert "A plain calculation to a date you choose" in text and 'href="Forecast' in text
+    assert "A plain calculation to a date you choose" in text
+    assert re.search(r'<a href="Forecast[^"]*" target="_self">Forecast</a>', text)
     lowered = text.lower()
     assert "guarantee" not in lowered and "missed" not in lowered
 

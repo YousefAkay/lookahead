@@ -3,7 +3,8 @@ calculator, not a forecast. It gives no dip date of its own: the chance and the 
 the buffer come from the Forecast page, so the app shows one dip date (DECISIONS.md, 2026-12-06).
 
 The inputs start from what the database says (lookahead/scenario_prefill.py); the sums are exact
-(lookahead/scenario.py). Two lines: "as things are now" (the prefilled values) and "my scenario".
+(lookahead/scenario.py). Two lines: "as things are now" (the prefilled values) and "your
+scenario".
 No uncertainty band: this assumes exactly what was entered.
 
 Scenario v2 (spec docs/specs/2026-11-10-scenario-v2.md): chequing and savings together by default,
@@ -58,8 +59,9 @@ from lookahead.views import accounts, transactions  # noqa: E402
 
 TITLE = "Plan calculator"
 NOT_A_FORECAST = "This assumes exactly what you entered. It's not a forecast."
-DIFFERS = ("A plain calculation to a date you choose: the same amounts every day, no simulated "
-           "futures.")  # how it differs from the Forecast page (polish audit item 14)
+# how it differs from the Forecast page (polish audit item 14)
+DIFFERS = ("A plain calculation to a date you choose: the same daily spend every day, bills "
+           "and income on their days, no simulated futures.")
 SPREAD = "Spread evenly through the month"
 SET_DAY = "On a set day"
 RENT_DAY_NOTE = "No rent rule found: rent entered here is placed on the 1st of each month."
@@ -451,7 +453,7 @@ st.markdown(got_here("your scenario", mine, mine_result, [*listed, "rent", "inco
             unsafe_allow_html=True)  # fmt: skip
 st.markdown(got_here("as things are now", now, now_result, [*listed, "rent", "income"]),
             unsafe_allow_html=True)  # fmt: skip
-# The buffer and its marker are measured on the balance the chart shows (run() does this).
+# The buffer is measured on the balance the chart shows (run() does this).
 title = (
     "End-of-day balance, chequing and savings" if view.combined else "End-of-day balance, chequing"
 )
