@@ -113,10 +113,12 @@ was 5. What I have to disclose:
 - The offline parser was fitted to my development questions: 76% there (114 of 150), 43.4% on
   the test set (33 of 76). On 2026-11-28, after the test, two faults a synthetic audit found were
   fixed in it (French "ces 3 derniers mois", and a merchant named with a capital that is also a
-  category word). Later the same day and on 2026-12-05 I changed how it reads a name after "at"
-  or "chez": it is looked up in the account's merchants whatever its letter case, and when the
-  answer is for a category instead, the answer says so. These numbers are from before all of
-  those fixes, and it was not scored again.
+  category word). Later the same day and on 2026-12-05/06 I changed how it reads a name after
+  "at" or "chez" (looked up in the account's merchants whatever its letter case; when the answer
+  is for a category instead, it says so), made it fail closed (a question with any word it did
+  not use, such as a person, a limit or an unknown name, is not answered), and made it read
+  small typos in category, merchant and month names, always saying which name it used. These
+  numbers are from before all of those fixes, and it was not scored again.
 - On the development questions the LLM scored 98% (147 of 150). I flagged that as too good, since
   its instructions were written from its own misses on those questions. The test set measured
   93.4% (71 of 76).
