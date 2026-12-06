@@ -15,13 +15,64 @@ The shapes it knows:
 - advice and investments are refused with the reason.
 
 Anything else: None, and the page says "I can't answer that yet" with examples.
+
+Fail closed (polish batch 1c): every read of the question records the words it used, and a plan
+is returned only when every word of the question was used or is a plain grammar word ("how",
+"did", "the", "j", "ai"). A word the parser did not use (a limit it does not apply, a person
+after "to", a name it does not know, a second category) means no answer, never an answer that
+silently leaves part of the question out. A word missing from the grammar list makes the parser
+refuse a question it could answer; it never makes it answer a different one.
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
+from contextvars import ContextVar
 from typing import Any
 
 from lookahead.ask.match import match, plain
+
+# --- What the question's words were used for ---
+
+_USED: ContextVar[Counter[str] | None] = ContextVar("offline_used", default=None)
+
+
+def use(text: str) -> None:
+    """Record the words of `text` as used by the plan being built."""
+    used = _USED.get()
+    if used is not None:
+        used.update(plain(text).split())
+
+
+def find(pattern: str, text: str) -> re.Match[str] | None:
+    """The first match, like re.search; every match's words are recorded as used."""
+    first = None
+    for m in re.finditer(pattern, text):
+        first = first or m
+        use(m.group(0))
+    return first
+
+
+# Words that carry no meaning of their own in the questions this parser answers: question words,
+# pronouns, articles, helper verbs, prepositions (their object is checked on its own) and "in
+# total"-type words that leave a total unchanged. Anything else must be used by the plan.
+GRAMMAR = frozenset(
+    "how much many what whats s did do does done doing i ive ve im m me my mine myself was were "
+    "is are be been am will would could can you please tell the a an of in on at to for from "
+    "with by and so far total altogether overall all money there have has had go going goes "
+    "purchase purchases transaction transactions payment payments expense expenses "
+    "combien j ai je de du des d le la les l mon ma mes en au aux a ce cet cette ci est c "
+    "pour sur dans chez par et y il tout jusqu ici argent quel quelle quels quelles sont sera "
+    "serait ou achat achats paiement paiements suis alle allee went".split()
+)
+_THOUSANDS = r"(?<=\d)[ \u00a0,](?=\d{3}\b)"
+
+
+def unused_words(question: str, used: Counter[str]) -> list[str]:
+    """The question's words that no read used and that are not grammar words."""
+    left = Counter(plain(re.sub(_THOUSANDS, "", question)).split()) - used
+    return sorted(w for w in left.elements() if w not in GRAMMAR)
+
 
 # --- Words ---
 
@@ -134,44 +185,50 @@ def period_of(q: str) -> tuple[dict[str, Any] | None, str]:
     for pattern, period in rules:
         m = re.search(pattern, q)
         if m:
+            use(m.group(0))
             return period, q[: m.start()] + q[m.end() :]
-    m = (re.search(rf"\b(?:last|past) {NUM} (day|week|month)s?\b", q)
+    m = (re.search(rf"\b(?:(?:over|in|during|for) )?(?:the )?(?:last|past) {NUM} "
+                   r"(day|week|month)s?\b", q)
          or re.search(rf"\b(?:les|ces) {NUM} (jour|semaine|mois)s? (?:derniers|dernieres)\b", q)
          # the usual French order: "ces 3 derniers mois" (polish audit item 4)
          or re.search(rf"\b(?:(?:dans|pendant|durant|sur) )?(?:les|ces|mes) {NUM} "
                       rf"(?:derniers|dernieres) (jour|semaine|mois)s?\b", q))  # fmt: skip
     if m:
+        use(m.group(0))
         n = _num(m.group(1)) or 1
         unit = {"day": "days", "jour": "days", "week": "weeks", "semaine": "weeks",
                 "month": "months", "mois": "months"}[m.group(2)]  # fmt: skip
         return {"kind": f"last_n_{unit}", "n": n}, q[: m.start()] + q[m.end() :]
     m = re.search(rf"\b(?:in|en|during|for|pour|of|de|d)? ?({MONTH_RE})(?: (\d{{4}}))?\b", q)
     if m and not (m.group(1) == "may" and not m.group(2) and not re.search(r"\bin may\b", q)):
+        use(m.group(0))
         month = MONTHS[m.group(1)]
         period = ({"kind": "month", "year": int(m.group(2)), "month": month} if m.group(2)
                   else {"kind": "named_month", "month": month})  # fmt: skip
         return period, q[: m.start()] + q[m.end() :]
     m = re.search(r"\b(?:in|en|for|pour|during) (20\d\d)\b", q)
     if m:
+        use(m.group(0))
         return {"kind": "year", "year": int(m.group(1))}, q[: m.start()] + q[m.end() :]
     return None, q
 
 
 def day_of(q: str) -> dict[str, Any] | None:
     """A future day in the question."""
-    if re.search(r"\btomorrow\b|\bdemain\b", q):
+    if find(r"\btomorrow\b|\bdemain\b", q):
         return {"kind": "tomorrow"}
     m = re.search(rf"\b(?:in|within|dans|over) (?:the next |the coming |les prochains? )?{NUM} "
                   r"(day|week|jour|semaine)s?\b", q) or re.search(
         rf"\b(?:next|prochains?) {NUM} (day|week|jour|semaine)s?\b", q)  # fmt: skip
     if m:
+        use(m.group(0))
         n = (_num(m.group(1)) or 1) * (7 if m.group(2) in ("week", "semaine") else 1)
         return {"kind": "in_days", "n": n}
-    if re.search(r"\bnext week\b|\bla semaine prochaine\b", q):
+    if find(r"\bnext week\b|\bla semaine prochaine\b", q):
         return {"kind": "in_days", "n": 7}
-    if re.search(r"\bend of (the |this )?month\b|\bfin (du|de ce) mois\b|\bmonth end\b", q):
+    if find(r"\bend of (the |this )?month\b|\bfin (du|de ce) mois\b|\bmonth end\b", q):
         return {"kind": "end_of_month"}
-    if re.search(r"\bend of (the |this )?week\b|\bfin de (la )?semaine\b|\bweekend\b", q):
+    if find(r"\bend of (the |this )?week\b|\bfin de (la )?semaine\b|\bweekend\b", q):
         return {"kind": "end_of_week"}
     m = re.search(rf"\b(?:on )?({MONTH_RE}) (\d{{1,2}})(?:st|nd|rd|th)?\b", q) or re.search(
         rf"\b(?:le )?(\d{{1,2}}) ({MONTH_RE})\b", q
@@ -180,20 +237,38 @@ def day_of(q: str) -> dict[str, Any] | None:
         a, b = m.group(1), m.group(2)
         month, day = (MONTHS[a], int(b)) if a in MONTHS else (MONTHS[b], int(a))
         if 1 <= day <= 31:
+            use(m.group(0))
             return {"kind": "named_date", "month": month, "day": day}
     m = re.search(r"\b(?:on the|the|le) (\d{1,2})(?:st|nd|rd|th|er)?\b", q)
     if m and 1 <= int(m.group(1)) <= 31:
+        use(m.group(0))
         return {"kind": "day_of_month", "day": int(m.group(1))}
     return None
 
 
-def dollars_of(raw: str) -> float | None:
-    """A dollar amount in the question as written ("$200", "$1,000", "200 $", "12,50 $")."""
-    q = re.sub(r"(?<=\d)[ \u00a0,](?=\d{3}\b)", "", raw)  # thousands separators
+def _amount(raw: str) -> tuple[float, str] | None:
+    """A dollar amount in the question as written ("$200", "$1,000", "200 $", "12,50 $"), and its
+    text."""
+    q = re.sub(_THOUSANDS, "", raw)
     m = re.search(r"\$ ?(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?) ?(?:\$|dollars?\b)", q)
     if not m:
         return None
-    return float((m.group(1) or m.group(2)).replace(",", "."))
+    return float((m.group(1) or m.group(2)).replace(",", ".")), m.group(0)
+
+
+def dollars_of(raw: str) -> float | None:
+    """A dollar amount in the question as written ("$200", "$1,000", "200 $", "12,50 $")."""
+    found = _amount(raw)
+    return found[0] if found else None
+
+
+def use_dollars(raw: str) -> float | None:
+    """The dollar amount, recorded as used."""
+    found = _amount(raw)
+    if found is None:
+        return None
+    use(found[1])
+    return found[0]
 
 
 # --- Subjects ---
@@ -202,6 +277,15 @@ def dollars_of(raw: str) -> float | None:
 def category_of(text: str) -> str | None:
     for word, category in _CATEGORY_OF:
         if re.search(rf"\b{re.escape(word)}\b", text):
+            return category
+    return None
+
+
+def _category(text: str) -> str | None:
+    """category_of, with the category word recorded as used."""
+    for word, category in _CATEGORY_OF:
+        if re.search(rf"\b{re.escape(word)}\b", text):
+            use(word)
             return category
     return None
 
@@ -218,32 +302,14 @@ WORD_CATEGORIES = {w: c for w, c in _CATEGORY_OF}
 
 def _trim(text: str) -> str:
     """The phrase without filler words at either end (inner words stay, so the phrase is still
-    a piece of the question as I wrote it)."""
+    a piece of the question as I wrote it). Trimmed words are not recorded: each must be used by
+    another read or be a grammar word."""
     words = text.split()
     while words and words[0] in EDGE_WORDS:
         words.pop(0)
     while words and words[-1] in EDGE_WORDS:
         words.pop()
     return " ".join(words)
-
-
-def subject_of(rest: str) -> tuple[str | None, str | None]:
-    """(category, merchant phrase) from the words after 'to / from / on / en / ...' (a name after
-    'at' or 'chez' is read before this, in `_subject`). A phrase that is exactly a category word
-    is that category; after 'to', 'from' or 'with' anything else is a merchant; after 'on', 'in',
-    'en' or 'pour' a category word anywhere wins. Letter case plays no part (polish batch 1c)."""
-    m = re.search(r"\b(at|to|chez|from|with|au|aux|on|in|for|en|pour|sur|dans)\b (.+)$", rest)
-    if not m:
-        return None, None
-    phrase = _trim(m.group(2))
-    if not phrase:
-        return None, None
-    if phrase in WORD_CATEGORIES:
-        return WORD_CATEGORIES[phrase], None
-    if m.group(1) in ("at", "to", "chez", "from", "with"):
-        return None, phrase
-    category = category_of(phrase)
-    return (category, None) if category is not None else (None, phrase)
 
 
 # --- Merchants already in my data ---
@@ -254,20 +320,18 @@ NAME_STOPWORDS = frozenset(
     "student etudiant health sante insurance assurance the and pour from with more moins "
     "montreal canada quebec plateau".split()
 )
-# Words a question may have besides its subject and period. Anything else, with no subject found,
-# means a name the parser does not know (a typo): it says it can't answer rather than guess.
-FUNCTION_WORDS = frozenset(
-    "how much many what whats did do does i me my mine was were is are be the a an in on at to "
-    "for of this that last past so far total in total altogether overall everything all spend "
-    "spent spending cost costs paid pay money purchases purchase transactions times often "
-    "largest biggest smallest average monthly weekly per month week year yr day days months "
-    "weeks the s ve have has get got earned earn received receive made income go went "
-    "combien j ai je de du des le la les mon ma mes en au aux ce cet cette ci mois annee "
-    "semaine depense depenses depenser paye coute fois plus grosse gros petite moyenne par "
-    "total tout dernier derniere passe passee jour jours by each show break down breakdown "
-    "category categories categorie categories merchant merchants store stores order orders "
-    "expense expenses spending's whats s par chaque".split()
-)
+
+
+def _name_words(names: Iterable[str]) -> dict[str, set[str]]:
+    """Each word of 4 letters or more in a merchant name (not a category or filler word), and the
+    names that have it."""
+    words: dict[str, set[str]] = {}
+    for n in names:
+        for w in n.split():
+            if (len(w) >= 4 and w not in WORD_CATEGORIES and w not in EDGE_WORDS
+                    and w not in NAME_STOPWORDS):  # fmt: skip
+                words.setdefault(w, set()).add(n)
+    return words
 
 
 def known_merchant(q: str, names: Iterable[str]) -> str | None:
@@ -284,17 +348,28 @@ def known_merchant_name(q: str, names: Iterable[str]) -> tuple[str, str] | None:
     if found:
         best = max(found, key=len)
         return best, best
-    words: dict[str, set[str]] = {}
-    for n in named:
-        for w in n.split():
-            if (len(w) >= 4 and w not in WORD_CATEGORIES and w not in EDGE_WORDS
-                    and w not in NAME_STOPWORDS):  # fmt: skip
-                words.setdefault(w, set()).add(n)
+    words = _name_words(named)
     unique = [w for w, owners in words.items() if len(owners) == 1 and re.search(rf"\b{w}\b", q)]
     if not unique:
         return None
     word = max(unique, key=len)
     return word, next(iter(words[word]))
+
+
+def _is_name_word(word: str, full: list[str]) -> bool:
+    """A word of the question that is a word of the merchant's name, or its plural."""
+    return any(word == n or (len(n) >= 4 and word.startswith(n) and len(word) - len(n) <= 2)
+               for n in full)  # fmt: skip
+
+
+def use_merchant(q: str, names: Iterable[str]) -> str | None:
+    """known_merchant, with the name's words in the question recorded as used."""
+    found = known_merchant_name(q, names)
+    if found is None:
+        return None
+    full = found[1].split()
+    use(" ".join(w for w in q.split() if _is_name_word(w, full)))
+    return found[0]
 
 
 # --- Plans ---
@@ -326,10 +401,24 @@ SPEND = (
     r"earn(ed)?|receive[d]?|got paid|get paid|made|gagne|recu|average|moyenne|how much|combien|"
     r"in one go|charged?|how many|went to)\b"
 )
+# Words that say the money went out, and words that say it came in: each is used only when the
+# rows are that way, so "how much did I receive at the restaurant" is never a spending total.
+SPEND_OUT = (r"\b(spen[dt]|spending|spends|cost|costs|paid|pay|depense[sr]?|depensee?s?|paye|"
+             r"payes|coute|coutent|charged?|went to|buy|bought|achete|achetee?s?)\b")  # fmt: skip
 INCOME = (r"\b(earn(ed)?|receive[d]?|got paid|get paid|made|gagne|recu|income|revenus?|salaire|"
           r"did i get|i got)\b")  # fmt: skip
-MAX_WORDS = r"\b(largest|biggest|plus grosse?|plus gros|most .* in one go|in one go)\b"
+MAX_WORDS = (r"\b(largest|biggest|plus grosse?|plus gros|in one go)\b"
+             r"|\bmost\b(?=.*\bin one go\b)")  # fmt: skip
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
+COUNT_WORDS = r"\bhow many( times)?\b|\bcombien de fois\b|\bhow often\b"
+TOTAL_WORDS = r"\b(in total|altogether|en tout|overall|total|everything|average|moyenne)\b"
+
+
+def _direction_words(q: str, direction: str) -> None:
+    """Record the words that say which way the money went, for the way the rows go."""
+    find(INCOME if direction == "in" else SPEND_OUT, q)
+
+
 # An amount as a limit: "at most $40" is a ceiling, "at least $40" a floor (polish batch 1c review:
 # once "at least" / "at most" were no longer read as a merchant name, they had to be read here).
 # They count only right before a dollar amount ("at most $40", "au plus 40 $", "at least 40
@@ -338,6 +427,8 @@ _DOLLARS = r"(?: de)?\s*(?:\$\s*\d|\d[\d.,]*\s*(?:\$|dollars?\b))"
 AT_MOST = rf"\b(?:under|below|less than|moins de)\b|\b(?:at most|au plus){_DOLLARS}"
 AT_LEAST = rf"\b(?:over|above|more than|plus de)\b|\b(?:at least|au moins){_DOLLARS}"
 BOUND = rf"\b(?:at most|au plus|at least|au moins){_DOLLARS}"
+# The same words in the question made plain (no "$"): never a name after "at", whatever follows.
+BOUND_PLAIN = r"\b(?:at least|at most|au moins|au plus)(?: de)?(?: \d+)*(?: dollars?)?\b"
 
 
 def _typed(raw: str) -> str:
@@ -349,12 +440,30 @@ def _limit(raw: str) -> str | None:
     """Which limit the amount is: "max_dollars", "min_dollars", or None. Read in the question as
     typed (lowercased), since "at most $X" needs its dollar sign; none of these words has an
     accent."""
+    found = _limit_words(raw)
+    return found[0] if found else None
+
+
+def _limit_words(raw: str) -> tuple[str, str] | None:
+    """(the limit, its words without the amount)."""
     typed = _typed(raw)
-    if re.search(AT_MOST, typed):
-        return "max_dollars"
-    if re.search(AT_LEAST, typed):
-        return "min_dollars"
+    for kind, pattern in (("max_dollars", AT_MOST), ("min_dollars", AT_LEAST)):
+        m = re.search(pattern, typed)
+        if m:
+            words = [w for w in plain(m.group(0)).split()
+                     if not w.isdigit() and w not in ("dollar", "dollars")]  # fmt: skip
+            return kind, " ".join(words)
     return None
+
+
+def _use_limit(rows: dict[str, Any], raw: str) -> None:
+    """Put the amount limit on the rows, if the question has a limit word and an amount; both are
+    recorded as used. A second limit word stays unused, so "over $20 and under $50" is refused."""
+    found = _limit_words(raw)
+    if found is None or dollars_of(raw) is None:
+        return
+    rows[found[0]] = use_dollars(raw)
+    use(found[1])
 
 
 BY = {
@@ -375,13 +484,11 @@ GROUP = (r"\b(?:by|each|per|par|chaque) (month|mois|week|semaine|category|catego
 # "at" or "chez" before a name. Searched on its own, not as the leftmost preposition, so "in
 # total at metro" and "au total chez metro" find it.
 AT = r"\b(?:at|chez)\b "
-# Words that, alone after "at" / "chez" (with an amount), make no name: "at least $50", "at night",
-# "chez moi". "at Home Depot" is still a name (polish batch 1c, review N2 and R1).
-NOT_NAMES = frozenset(
-    "least most all once night home lunch noon end of moi nous dollar dollars".split()
-)
-# Where the words after "at" / "chez" stop being its own: another preposition or "at" / "chez".
+# Where the words after "at" / "chez" stop being its name: another preposition or "at" / "chez".
 AFTER_AT = frozenset("at chez on in en pour sur dans for to from with".split())
+# After these, a name must be one of my merchants (a person, "to Sam", is never answered).
+NAME_PREPOSITIONS = frozenset("to from with".split())
+PREPOSITION = r"\b(to|from|with|au|aux|on|in|for|en|pour|sur|dans)\b (.+)$"
 
 
 def is_merchant(
@@ -394,78 +501,73 @@ def is_merchant(
     return found.status != "none" and found.how != "close spelling"
 
 
-def _at_name(
-    tail: str, names: Iterable[str], aliases: Mapping[str, str] | None
-) -> tuple[int, str, int, str] | None:
-    """(where the first "at" / "chez" starts, the words after it, where the one naming something
-    starts, the name). An "at" whose own words (up to another preposition or a category word)
-    are only NOT_NAMES words or an amount names nothing ("at least $40 at metro": the name is
-    "metro"; "at least $40 on groceries": none), unless a merchant is called that. None when no
-    "at" / "chez" is written; position -1 and "" when none of them names anything."""
-    found = list(re.finditer(AT, tail))
-    if not found:
-        return None
-    first = _trim(tail[found[0].end() :])
-    for m in found:
-        named = _trim(tail[m.end() :])
-        if not named:
-            continue
-        head = []
-        for w in named.split():
-            if w in AFTER_AT or w in WORD_CATEGORIES:
-                break
-            head.append(w)
-        filler = bool(head) and all(w in NOT_NAMES or re.fullmatch(r"[\d.,]+", w) for w in head)
-        if not filler or is_merchant(named, names, aliases):
-            return found[0].start(), first, m.start(), named
-    return found[0].start(), first, -1, ""
+Subject = tuple[str | None, str | None, str | None]  # category, merchant phrase, instead_of
 
 
 def _subject(
     q: str, rest: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
-) -> tuple[str | None, str | None, str | None]:  # fmt: skip
-    """(category, merchant phrase, the name a category stands in for). A merchant of my data
-    named in the question wins, with a category word said beside it ("groceries at Maxi"). Any
-    other name after "at" / "chez" is looked up in my merchants, ignoring case and accents
-    (polish batches 1b and 1c): a merchant answers for the merchant (within a category said
-    before it); otherwise a category answers if there is one, and the name is returned third so
-    the answer says so; otherwise the name is a merchant phrase, reported as not found."""
+) -> Subject | None:
+    """(category, merchant phrase, the name a category stands in for), or None when the words
+    that say what to count are not something the parser can use (fail closed).
+
+    A merchant of my data named in the question wins, with a category word said beside it
+    ("groceries at Maxi"). Otherwise the name after "at" / "chez" (up to the next preposition) is
+    looked up in my merchants, ignoring case and accents (polish batches 1b and 1c): a merchant
+    answers for the merchant, within a category said beside it; a category word answers for the
+    category said beside it, else its own, said so ("No merchant called X; showing Y instead");
+    any other name is not answered. After "to", "from" or "with" the name must be one of my
+    merchants. Every word used is recorded."""
     names = list(names)
+    rest = re.sub(BOUND_PLAIN, " ", rest)  # an amount limit is never a name
     known = known_merchant_name(rest, names)
     if known is not None:
         phrase, full = known
-        # words of the merchant's name (and their plurals) are not a category ("e-Transfers")
-        left = " ".join(w for w in rest.split()
-                        if not any(w.startswith(n) for n in full.split()))  # fmt: skip
-        return category_of(left), phrase, None
+        name_words = [w for w in rest.split() if _is_name_word(w, full.split())]
+        use(" ".join(name_words))
+        left = " ".join(w for w in rest.split() if w not in name_words)
+        return _category(left), phrase, None
     spend = re.search(SPEND, rest)
     tail = rest[spend.end() :] if spend else rest
-    at = _at_name(tail, names, aliases)
-    filler = ""
-    if at is not None and not at[3]:
-        # "at least $50", "at night", "chez moi": no name, nothing to look up. Only the word "at"
-        # goes: the words after it stay, so "at least $40 on groceries" still reads "groceries".
-        # They are kept as a name if nothing else says what to count (never all rows).
-        tail, filler = tail[: at[0]] + " " + at[1], at[1]
-    elif at is not None:
-        _, _, where, named = at
-        # The name after "at" / "chez" decides, the same way however it is written (polish batch
-        # 1c): my merchant if it is one (case and accents ignored); else the category, said so;
-        # else the name stays a merchant phrase, which the run reports as not found. A category
-        # said before it ("on groceries at metro") narrows the merchant or is the one shown.
-        before = category_of(tail[:where])
+    at = re.search(AT, tail)
+    if at is not None:
+        after = tail[at.end() :].split()
+        head: list[str] = []
+        for w in after:
+            if w in AFTER_AT:
+                break
+            head.append(w)
+        named = _trim(" ".join(head))
+        if not named:
+            return None
+        around = tail[: at.start()] + " " + " ".join(after[len(head) :])
         if is_merchant(named, names, aliases):
-            return before, named, None
-        shown = before or WORD_CATEGORIES.get(named)
-        if shown is not None:
-            return shown, None, named
-        return None, named, None
-    category, merchant = subject_of(tail)
-    if category is None and merchant is None:
-        category = category_of(rest)
-    if filler and category is None and merchant is None:
-        return None, filler, None  # "purchases over $20 at night": a name, so "not found"
-    return category, merchant, None
+            use(named)
+            return _category(around), named, None
+        own = WORD_CATEGORIES.get(named)
+        if own is None:
+            return None  # neither one of my merchants nor a category word: not answered
+        # a category word that is no merchant of mine: the category said beside it, else its own
+        # category, and the answer says which ("on groceries at metro": Groceries)
+        use(named)
+        return _category(around) or own, None, named
+    m = re.search(PREPOSITION, tail)
+    phrase = _trim(m.group(2)) if m else ""
+    if not phrase:
+        return _category(rest), None, None
+    if phrase in VAGUE_SUBJECTS:
+        return None, phrase, None  # "on that": the shape asks which one
+    if phrase in WORD_CATEGORIES:
+        use(phrase)
+        return WORD_CATEGORIES[phrase], None, None
+    assert m is not None
+    if m.group(1) not in NAME_PREPOSITIONS:
+        category = _category(phrase)
+        if category is not None:
+            return category, None, None  # the phrase's other words are checked on their own
+    if is_merchant(phrase, names, aliases):
+        use(phrase)
+        return None, phrase, None
+    return None
 
 
 def _spending(
@@ -482,53 +584,55 @@ def _spending(
     if re.search(VAGUE_WORDS, q) and category_of(q) is None:
         return _ask("which_one")
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names, aliases)
+    subject = _subject(q, rest, names, aliases)
+    if subject is None:
+        return None
+    category, merchant, instead = subject
     if merchant is not None and merchant in VAGUE_SUBJECTS:
         return _ask("subject")
     if category is None and merchant is None and re.search(r"\b(it|that|ca)\b", q):
         return _ask("subject")
-    income = re.search(INCOME, q) and category in (None, "Income") and merchant is None
+    income = bool(re.search(INCOME, q)) and category in (None, "Income") and merchant is None
     rows = _rows(category, merchant, period, "in" if income else "out", instead)
+    _direction_words(q, rows["direction"])
     if income and category is None:
         rows["kinds"] = ["income"]
-    if category is None and merchant is None and not income:
-        unknown = [w for w in rest.split() if w not in FUNCTION_WORDS and not w.isdigit()]
-        if unknown:
-            return None  # a word it does not know, likely a name: never answered for everything
     if category is None and merchant is None and not income and period is None:
-        if not re.search(r"\b(in total|altogether|en tout|overall|total|everything|average|"
-                         r"moyenne)\b|" + MAX_WORDS + "|" + MIN_WORDS, q):  # fmt: skip
+        if not find(TOTAL_WORDS + "|" + MAX_WORDS + "|" + MIN_WORDS, q):
             return None
-    g = re.search(GROUP, q)
-    if re.search(r"\b(average|moyenne)\b", q):
-        by = "week" if re.search(r"\b(week|weekly|semaine)\b", q) else "month"
-        if not re.search(r"\b(month|monthly|mois|week|weekly|semaine)\b", q):
+    find(r"\b(in total|altogether|en tout|overall|so far|jusqu ici)\b", q)
+    if find(r"\b(average|moyenne|on average|en moyenne)\b", q):
+        weekly = find(r"\b(weekly|a week|per week|par semaine|week|semaine)\b", q)
+        by = "week" if weekly else "month"
+        if not find(r"\b(monthly|a month|per month|par mois|month|mois)\b", q) and by == "month":
             return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                                      "measure": "average"}]}  # fmt: skip
         return {"steps": [rows, {"op": "group", "name": "by_period", "source": "rows", "by": by},
                           {"op": "aggregate", "name": "answer", "source": "by_period",
                            "measure": "average"}]}  # fmt: skip
-    which = re.search(r"\b(which|quel|quelle) (month|day|week|mois|jour|semaine)\b", q)
-    if which or re.search(r"\bday of the week\b|\bjour de la semaine\b", q):
+    which = find(r"\b(which|quel|quelle) (month|day|week|mois|jour|semaine)\b", q)
+    if which or find(r"\bday of the week\b|\bjour de la semaine\b", q):
         unit = which.group(2) if which else "day"
         by = {"month": "month", "mois": "month", "week": "week", "semaine": "week"}.get(
             unit, "weekday"
         )
-        order = "lowest" if re.search(r"\b(least|moins)\b", q) else "highest"
+        order = "lowest" if find(r"\b(least|moins)\b", q) else "highest"
+        find(r"\b(most|le plus)\b", q)
         return {"steps": [rows, {"op": "group", "name": "by_" + by, "source": "rows", "by": by},
                           {"op": "top", "name": "answer", "source": "by_" + by, "n": 1,
                            "order": order}]}  # fmt: skip
+    g = find(GROUP, q)
     if g:
         by = BY.get(g.group(1) or "month", "month")
-        measure = "count" if re.search(r"\bhow many\b|\bcombien de\b", q) else "sum"
+        measure = "count" if find(r"\bhow many\b|\bcombien de\b", q) else "sum"
         return {"steps": [rows, {"op": "group", "name": "answer", "source": "rows", "by": by,
                                  "measure": measure}]}  # fmt: skip
     measure = "sum"
-    if re.search(r"\bhow many\b|\bcombien de fois\b|\bhow often\b", q):
+    if find(COUNT_WORDS, q):
         measure = "count"
-    elif re.search(MAX_WORDS, q):
+    elif find(MAX_WORDS, q):
         measure = "max"
-    elif re.search(MIN_WORDS, q):
+    elif find(MIN_WORDS, q):
         measure = "min"
     return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                              "measure": measure}]}  # fmt: skip
@@ -540,25 +644,41 @@ def _list(
     listing = re.search(r"\b(list|show)\b", q) and re.search(
         r"\b(purchases|transactions|orders|payments|achats|commandes)\b", q
     )
-    several = re.search(rf"\b{NUM} (largest|biggest|smallest|latest|last|plus gros)\b", q)
+    # "the 3 largest", never "over $40 last month" (40 is the amount, "last" the period's)
+    several = re.search(rf"\b{NUM} (largest|biggest|smallest|latest|last|plus gros)\b"
+                        r"(?! (?:day|week|month|year|jour|semaine|mois|annee)s?\b)", q)  # fmt: skip
     if not (listing or several):
         return None
+    find(r"\b(list|show)\b", q)
+    find(r"\b(purchases|purchase|transactions|orders|payments|achats|commandes)\b", q)
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names, aliases)
+    subject = _subject(q, rest, names, aliases)
+    if subject is None:
+        return None
+    category, merchant, instead = subject
     rows = _rows(category, merchant, period, instead_of=instead)
-    amount = dollars_of(raw)
-    limit = _limit(raw)
-    if amount is not None and limit is not None:
-        rows[limit] = amount
+    _direction_words(q, rows["direction"])
+    _use_limit(rows, raw)
     order = "latest"
-    if re.search(r"\b(largest|biggest|plus gros)\b", q):
+    if find(r"\b(largest|biggest|plus gros)\b", q):
         order = "largest"
-    elif re.search(r"\bsmallest\b", q):
+    elif find(r"\bsmallest\b", q):
         order = "smallest"
+    else:
+        find(r"\b(latest|last|recent|most recent)\b", q)
     limit = 20
-    n = re.search(rf"\b{NUM}\b", q)
-    if several or (n and n.group(1).isdigit() and int(n.group(1)) <= 200 and "$" not in raw):
-        limit = _num((several or n).group(1)) or 20  # type: ignore[union-attr]
+    if several:
+        use(several.group(0))
+        limit = _num(several.group(1)) or 20
+    else:
+        amount = dollars_of(raw)
+        for n in re.finditer(rf"\b(?:(?:at most|up to|au plus) )?{NUM}\b", q):
+            digits = n.group(1)
+            if (digits.isdigit() and int(digits) <= 200
+                    and (amount is None or int(digits) != amount)):  # fmt: skip
+                use(n.group(0))
+                limit = int(digits)
+                break
     return {"steps": [rows, {"op": "list", "name": "answer", "source": "rows", "order": order,
                              "limit": max(1, min(limit, 200))}]}  # fmt: skip
 
@@ -569,16 +689,20 @@ def _count_over(
     """How many purchases over / under an amount."""
     if not re.search(r"\bhow many\b|\bcombien de\b", q):
         return None
-    amount = dollars_of(raw)
-    if amount is None:
+    if dollars_of(raw) is None:
         return None
+    find(r"\bhow many( times)?\b|\bcombien de( fois)?\b", q)
+    find(r"\b(purchases|purchase|transactions|payments|achats|achat)\b", q)
     period, rest = period_of(q)
-    category, merchant, instead = _subject(q, rest, names, aliases)
+    subject = _subject(q, rest, names, aliases)
+    if subject is None:
+        return None
+    category, merchant, instead = subject
     rows = _rows(category, merchant, period, instead_of=instead)
-    if _limit(raw) == "max_dollars":
-        rows["max_dollars"] = amount
-    else:
-        rows["min_dollars"] = amount
+    _direction_words(q, rows["direction"])
+    _use_limit(rows, raw)
+    if "max_dollars" not in rows and "min_dollars" not in rows:
+        rows["min_dollars"] = use_dollars(raw)
     return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                              "measure": "count"}]}  # fmt: skip
 
@@ -586,21 +710,27 @@ def _count_over(
 def _top(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
-    m = re.search(rf"\btop {NUM}?|\b(biggest|largest|main|principales?|plus grosses?|plus gros) "
-                  r"(spending )?(categories|categorie|categories de depenses|merchants|"
-                  r"marchands|commerces)\b|\bwhere did (most of )?my money go\b|"
-                  r"\bou est alle mon argent\b|\b(merchants|stores) did i spend the most\b",
-                  q)  # fmt: skip
-    if not m:
+    pattern = (
+        rf"\btop {NUM}?|\b(biggest|largest|main|principales?|plus grosses?|plus gros) "
+        r"(spending )?(categories|categorie|categories de depenses|merchants|"
+        r"marchands|commerces)\b|\bwhere did (most of )?my money go\b|"
+        r"\bou est alle mon argent\b|\b(merchants|stores) did i spend the most\b"
+    )
+    if not re.search(pattern, q):
         return None
-    n_match = re.search(rf"\btop {NUM}\b|\b{NUM} (?:biggest|largest|principales?|top|plus "
-                        r"gros|merchants|stores)\b", q)  # fmt: skip
+    find(pattern, q)
+    n_match = find(rf"\btop {NUM}\b|\b{NUM} (?:biggest|largest|principales?|top|plus "
+                   r"gros|merchants|stores)\b", q)  # fmt: skip
     n = 5
     if n_match:
         n = _num(next(g for g in n_match.groups() if g)) or 5
-    by = "merchant" if re.search(r"\b(merchants?|marchands?|commerces?|stores?|shops?)\b", q) \
-        else "category"  # fmt: skip
+    if find(r"\b(merchants?|marchands?|commerces?|stores?|shops?)\b", q):
+        by = "merchant"
+    else:
+        by = "category"
+        find(r"\b(categories|category|categorie|categories de depenses)\b", q)
     period, _ = period_of(q)
+    _direction_words(q, "out")
     return {"steps": [
         _rows(None, None, period),
         {"op": "group", "name": "by_" + by, "source": "rows", "by": by},
@@ -610,45 +740,56 @@ def _top(
 
 def _window(q: str) -> dict[str, Any] | None:
     """The end of a forecast window; the next 30 days or the next month is the whole forecast."""
-    if re.search(r"\bnext (30 days|month)\b|\b(30|trente) (prochains )?jours\b|\bmois prochain\b",
-                 q):  # fmt: skip
+    if find(r"\bnext (30 days|month)\b|\b(30|trente) (prochains )?jours\b|\bmois prochain\b",
+            q):  # fmt: skip
         return None
     until = day_of(q)
-    if until is None and re.search(r"\bthis month\b|\bce mois\b", q):
+    if until is None and find(r"\bthis month\b|\bce mois\b", q):
         until = {"kind": "end_of_month"}
     return until
+
+
+BUFFER_WORDS = r"\b(safety buffer|buffer|coussin|marge)\b"
 
 
 def _forecast(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
-    dip = re.search(r"\b(chance|risk|risque|likely|probabilit[ey]|odds|will i (go|dip|fall|drop)"
-                    r"|am i going to (go|dip)|vais je (passer|tomber))\b", q)  # fmt: skip
-    below = re.search(r"\b(below|under|sous|en dessous|negative|overdraft|negatif|dip|short)\b", q)
-    if dip and below:
+    dip = (r"\b(chance|risk|risque|likely|probabilit[ey]|odds|will i (go|dip|fall|drop)"
+           r"|am i going to (go|dip)|vais je (passer|tomber))\b")  # fmt: skip
+    below = r"\b(below|under|sous|en dessous|negative|overdraft|negatif|dip|short)\b"
+    if re.search(dip, q) and re.search(below, q):
+        find(dip, q)
+        find(below, q)
+        find(r"\b(dip|fall|drop|passer|tomber)\b", q)
         step: dict[str, Any] = {"op": "forecast", "name": "answer", "measure": "chance_below"}
-        if re.search(r"\b(zero|0|negative|overdraft|negatif|zero dollars?)\b", q):
+        if find(r"\b(zero|0|negative|overdraft|negatif|zero dollars?)\b", q):
             step["below"] = {"dollars": 0}
         else:
             amount = dollars_of(raw)
             if amount:
-                step["below"] = {"dollars": amount}
+                step["below"] = {"dollars": use_dollars(raw)}
+            else:
+                find(BUFFER_WORDS, q)
         until = _window(q)
         if until is not None:
             step["until"] = until
         return {"steps": [step]}
-    if re.search(r"\b(lowest|minimum|plus bas|how low)\b", q) and re.search(
-        r"\b(balance|solde)\b", q
-    ):
+    lowest = r"\b(lowest|minimum|plus bas|how low)\b"
+    if re.search(lowest, q) and re.search(r"\b(balance|solde)\b", q):
+        find(lowest, q)
+        find(r"\b(balance|solde)\b", q)
         step = {"op": "forecast", "name": "answer", "measure": "lowest"}
         until = _window(q)
         if until is not None:
             step["until"] = until
         return {"steps": [step]}
-    if re.search(r"\b(balance|solde|will i have|have left|aurai)\b", q):
+    have = r"\b(balance|solde|will i have|have left|aurai)\b"
+    if re.search(have, q):
         day = day_of(q)
         if day is None:
             return None
+        find(have, q)
         return {"steps": [{"op": "forecast", "name": "answer", "measure": "balance_on",
                            "on": day}]}  # fmt: skip
     return None
@@ -657,10 +798,10 @@ def _forecast(
 def _budget(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
-    if not re.search(r"\bbudgets?\b", q):
+    if not find(r"\bbudgets?\b", q):
         return None
     step: dict[str, Any] = {"op": "budget", "name": "answer"}
-    category = category_of(q)
+    category = _category(q)
     if category is not None:
         step["category"] = category
     return {"steps": [step]}
@@ -669,8 +810,8 @@ def _budget(
 def _safe(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
-    if re.search(r"\bsafe(ly)? to spend\b|\bhow much can i (safely )?spend\b|\bcombien (puis je|"
-                 r"je peux) depenser\b|\bdepenser sans risque\b", q):  # fmt: skip
+    if find(r"\bsafe(ly)? to spend\b|\bhow much can i (safely )?spend\b|\bcombien (puis je|"
+            r"je peux) depenser\b|\bdepenser sans risque\b", q):  # fmt: skip
         return {"steps": [{"op": "safe_to_spend", "name": "answer"}]}
     return None
 
@@ -678,28 +819,44 @@ def _safe(
 def _recurring(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
-    listing = re.search(r"\b(recurring|regular|repeating) (payments?|bills?|charges?|deposits?)\b|"
-                        r"\bmy (subscriptions|bills)\b|\bsubscriptions do i have\b|"
-                        r"\bpaiements? recurrents?\b|\bmes abonnements\b|\bprelevements?\b",
-                        q)  # fmt: skip
-    if listing:
+    listing = (r"\b(recurring|regular|repeating) (payments?|bills?|charges?|deposits?)\b|"
+               r"\bmy (subscriptions|bills)\b|\bsubscriptions do i have\b|"
+               r"\bpaiements? recurrents?\b|\bmes abonnements\b|\bprelevements?\b")  # fmt: skip
+    if re.search(listing, q):
         if re.search(r"\b(how much|combien|total)\b", q):
             return None
-        direction = "in" if re.search(r"\b(deposits?|income|revenus?)\b", q) else "out"
+        find(listing, q)
+        direction = "in" if find(r"\b(deposits?|income|revenus?)\b", q) else "out"
         return {"steps": [{"op": "recurring", "name": "answer", "direction": direction}]}
-    if re.search(r"\b(next|when|usually|usual|prochain|quand)\b", q):
-        merchant = known_merchant(q, names)
+    when = r"\b(next|when|usually|usual|prochain|quand)\b"
+    if re.search(when, q):
+        merchant = use_merchant(q, names)
         if merchant is not None:
+            find(when, q)
+            find(
+                r"\b(payment|paiement|charge|bill|facture|due|come out|comes out|"
+                r"is it|arrive)\b",
+                q,
+            )
             return {"steps": [{"op": "recurring", "name": "answer", "find": merchant}]}
     return None
+
+
+SHAPES = (_safe, _budget, _recurring, _forecast, _top, _list, _count_over, _spending)
+
+
+def _answers(plan: dict[str, Any]) -> bool:
+    """Is the plan an answer (not a refusal or a plain ask-back)? Only answers need every word."""
+    return not any(s.get("op") in ("cannot_answer", "clarify") for s in plan["steps"])
 
 
 def parse_question(
     question: str, merchants: Iterable[str] = (), aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
-    """A plan as JSON-like data, or None when no shape fits. `merchants`: the merchant names in
-    my data; `aliases`: the spellings I joined to them, as the run matches them (offline only,
-    so they may be used; nothing is sent)."""
+    """A plan as JSON-like data, or None when no shape fits or a word of the question would be
+    left out of the answer. `merchants`: the merchant names in my data; `aliases`: the spellings
+    I joined to them, as the run matches them (offline only, so they may be used; nothing is
+    sent)."""
     q = plain(question)
     names = list(merchants)
     if not q:
@@ -710,8 +867,16 @@ def parse_question(
         return {"steps": [{"op": "cannot_answer", "reason": "not_in_data"}]}
     if any(re.search(p, q) for p in NOT_OFFLINE):
         return None
-    for shape in (_safe, _budget, _recurring, _forecast, _top, _list, _count_over, _spending):
-        plan = shape(q, question, names, aliases)
-        if plan is not None:
-            return plan
+    for shape in SHAPES:
+        used: Counter[str] = Counter()
+        token = _USED.set(used)
+        try:
+            plan = shape(q, question, names, aliases)
+        finally:
+            _USED.reset(token)
+        if plan is None:
+            continue
+        if _answers(plan) and unused_words(question, used):
+            return None  # fail closed: part of the question would be left out
+        return plan
     return None

@@ -3,8 +3,9 @@
 merchant answers for the merchant; otherwise the category answers and the answer says so ("No
 merchant called metro; showing Transport instead"), never silently. Polish batch 1c: the same
 path however the name is written ("at Metro", "at metro", "in total at Metro", French with
-"chez" / "au total chez"), and a category said beside "at X" never drops it silently. Made-up rows
-only."""
+"chez" / "au total chez"), and a category said beside "at X" never drops it silently. Fail closed
+(also 1c): a name that is no merchant and no category word, a person ("to Sam"), a limit a total
+cannot use, or any other word the plan does not use means no answer. Made-up rows only."""
 
 import sqlite3
 from datetime import date
@@ -64,6 +65,13 @@ def plan_for(question: str, ctx: Context) -> dict[str, Any]:
     assert data is not None, question
     check_phrases(parse(data), question)  # every name phrase is copied from the question
     return data
+
+
+def not_answered(question: str, ctx: Context) -> None:
+    """Fail closed: no plan, so the page says "I can't answer that yet." (never a total or list
+    that leaves part of the question out)."""
+    assert parse_question(question, ctx.merchant_names(), ctx.aliases()) is None, question
+    assert ask_offline(question, ctx).outcome is None
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
@@ -190,11 +198,9 @@ NEITHER = (  # a name that is no merchant and no category word
 
 
 @pytest.mark.parametrize("question", NEITHER)
-def test_neither_a_merchant_nor_a_category_is_not_found(tmp_path: Path, question: str) -> None:
-    ctx = Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    data = plan_for(question, ctx)
-    assert data["steps"][0]["merchants"] == ["lumenwick"]
-    assert run(parse(data), ctx).kind == "not_found"
+def test_neither_a_merchant_nor_a_category_is_not_answered(tmp_path: Path, question: str) -> None:
+    """A word the parser does not recognise is never answered for (it was "not found" before)."""
+    not_answered(question, Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 BOTH = (  # a category and "at / chez X" in one question
@@ -240,13 +246,11 @@ def test_a_category_with_no_such_merchant_says_at_x_was_not_used(
     "How much did I spend on groceries at Lumenwick last month?",
     "Combien j'ai dépensé en épicerie chez lumenwick le mois dernier ?",
 ])  # fmt: skip
-def test_a_category_with_an_unknown_name_after_at_also_says_so(
+def test_a_category_with_an_unknown_name_after_at_is_not_answered(
     tmp_path: Path, question: str
 ) -> None:
-    ctx = Context(build(tmp_path / "u.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    data = plan_for(question, ctx)
-    assert data["steps"][0]["instead_of"] == "lumenwick"
-    assert GROCERIES_NOTE.format("lumenwick") in run(parse(data), ctx).notes
+    """ "lumenwick" is no merchant and no category word: not answered, even with a category."""
+    not_answered(question, Context(build(tmp_path / "u.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 def test_a_spelling_joined_to_a_merchant_counts_as_that_merchant(tmp_path: Path) -> None:
@@ -261,25 +265,21 @@ def test_a_spelling_joined_to_a_merchant_counts_as_that_merchant(tmp_path: Path)
     assert asked.outcome is not None and asked.outcome.kind == "answer"
     assert asked.outcome.result.value == 4_200  # Quorvel Market's groceries
     assert not any("No merchant called" in n for n in asked.outcome.notes)
-    step = parse_question("How much did I spend on groceries at qvl mkt last month?",
-                          ["Quorvel Market"])["steps"][0]  # fmt: skip
-    assert step.get("instead_of") == "qvl mkt"  # without the spellings it would be "no merchant"
+    # without the joined spellings "qvl mkt" is a name the parser does not know: not answered
+    assert parse_question("How much did I spend on groceries at qvl mkt last month?",
+                          ["Quorvel Market"]) is None  # fmt: skip
 
 
-@pytest.mark.parametrize(("question", "category"), [
-    ("How much did I spend on groceries at night last month?", "Groceries"),
-    ("How much did I spend on groceries at home last month?", "Groceries"),
-    ("Combien j'ai dépensé en épicerie chez moi le mois dernier ?", "Groceries"),
+@pytest.mark.parametrize("question", [
+    "How much did I spend on groceries at night last month?",
+    "How much did I spend on groceries at home last month?",
+    "Combien j'ai dépensé en épicerie chez moi le mois dernier ?",
+    "Combien j'ai dépensé chez moi en épicerie le mois dernier ?",
 ])  # fmt: skip
-def test_words_that_start_no_name_after_at_get_no_note(
-    tmp_path: Path, question: str, category: str
-) -> None:
-    """Review N2: "at night", "at home", "chez moi" name no merchant: the category answers
-    without a note about them."""
-    ctx = Context(build(tmp_path / "w.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    step = plan_for(question, ctx)["steps"][0]
-    assert step["categories"] == [category] and "instead_of" not in step
-    assert "merchants" not in step
+def test_words_after_at_that_name_nothing_are_not_answered(tmp_path: Path, question: str) -> None:
+    """ "at night", "at home", "chez moi" name no merchant: the parser does not use them, so it
+    does not answer (no word list of such words: anything unused is enough)."""
+    not_answered(question, Context(build(tmp_path / "w.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 def test_at_least_is_not_a_name(tmp_path: Path) -> None:
@@ -314,14 +314,9 @@ def test_a_merchant_called_like_such_a_word_is_still_found(tmp_path: Path) -> No
     "List my purchases at Home Depot last month",
     "How many purchases of at least $40 at lumenwick last month?",
 ])  # fmt: skip
-def test_a_name_starting_with_such_a_word_is_still_a_name(tmp_path: Path, question: str) -> None:
-    """Review R1: only an "at" followed by nothing but those words (or numbers) is skipped, and a
-    later "at X" is still read; a name that is no merchant stays "not found", never all rows."""
-    ctx = Context(build(tmp_path / "d.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    data = plan_for(question, ctx)
-    step = data["steps"][0]
-    assert step.get("merchants") in (["home depot"], ["lumenwick"])
-    assert run(parse(data), ctx).kind == "not_found"
+def test_an_unknown_store_is_not_answered(tmp_path: Path, question: str) -> None:
+    """Review R1: a name that is no merchant is never answered as a count or list of all rows."""
+    not_answered(question, Context(build(tmp_path / "d.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 def test_at_least_then_a_category_word_after_at_keeps_the_note(tmp_path: Path) -> None:
@@ -330,18 +325,13 @@ def test_at_least_then_a_category_word_after_at_keeps_the_note(tmp_path: Path) -
     assert step["categories"] == ["Transport"] and step["instead_of"] == "metro"
 
 
-@pytest.mark.parametrize(("question", "category"), [
-    ("How many purchases of at least $40 on groceries last month?", "Groceries"),
-    ("Combien j'ai dépensé chez moi en épicerie le mois dernier ?", "Groceries"),
-])  # fmt: skip
-def test_a_filler_at_before_a_category_keeps_the_category(
-    tmp_path: Path, question: str, category: str
-) -> None:
-    """Review round 3, N1: the words after "at least" end at the next preposition, so the
-    category said after them still answers, with no note."""
+def test_at_least_before_a_category_keeps_the_category(tmp_path: Path) -> None:
+    """Review round 3, N1: "at least $40" is an amount limit, never a name, so the category said
+    after it answers, with no note."""
     ctx = Context(build(tmp_path / "f.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    step = plan_for(question, ctx)["steps"][0]
-    assert step["categories"] == [category]
+    q = "How many purchases of at least $40 on groceries last month?"
+    step = plan_for(q, ctx)["steps"][0]
+    assert step["categories"] == ["Groceries"] and step["min_dollars"] == 40
     assert "instead_of" not in step and "merchants" not in step
 
 
@@ -360,12 +350,9 @@ def test_an_amount_in_words_after_at_least_still_reads_the_later_name(tmp_path: 
 def test_a_filler_at_with_nothing_else_to_count_is_not_answered_over_all_rows(
     tmp_path: Path, question: str
 ) -> None:
-    """Review round 3, N2: with no category or merchant said, "at night" stays a name, so the
-    answer is "not found" (as before batch 1c), never a count or list of every row."""
-    ctx = Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    data = plan_for(question, ctx)
-    assert data["steps"][0].get("merchants"), data["steps"][0]
-    assert run(parse(data), ctx).kind == "not_found"
+    """Review round 3, N2: "at night" is not used, so no answer, never a count or list of every
+    row."""
+    not_answered(question, Context(build(tmp_path / "n.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
 
 
 @pytest.mark.parametrize(("question", "field", "category"), [
@@ -397,8 +384,9 @@ def test_at_most_a_number_of_rows_is_no_ceiling(tmp_path: Path, question: str) -
     """Review round 5, B1: "at most" counts as a ceiling only right before a dollar amount; in
     "at most 10 purchases over $40" it is about rows, and "over" makes $40 a floor."""
     ctx = Context(build(tmp_path / "r.db", TRANSPORT_ROWS), ACCOUNT, TODAY)
-    step = plan_for(question, ctx)["steps"][0]
-    assert step.get("min_dollars") == 40 and "max_dollars" not in step
+    steps = plan_for(question, ctx)["steps"]
+    assert steps[0].get("min_dollars") == 40 and "max_dollars" not in steps[0]
+    assert steps[-1]["limit"] == 10  # the 10 rows asked for (it was 20 before batch 1c)
 
 
 @pytest.mark.parametrize(("question", "count"), [
@@ -442,3 +430,56 @@ def test_extra_spaces_do_not_change_an_amount_limit(
     step = plan_for(question, ctx)["steps"][0]
     other = "min_dollars" if field == "max_dollars" else "max_dollars"
     assert field in step and other not in step, step
+
+
+ROUND_7 = (  # a person before "at <category word>": the parser does not use "Sam"
+    "How much did I pay to Sam at the cinema last month?",
+    "How much did I receive from Sam at the restaurant?",
+    "How much did I spend with Sam at the restaurant?",
+    "Show my payments to Sam at the restaurant",
+    "Combien j'ai payé à Sam au cinéma le mois dernier ?",
+    "Combien j'ai reçu de Sam au restaurant ?",
+    "Combien j'ai dépensé avec Sam au restaurant ?",
+    "Combien j'ai reçu de Sam chez le resto ?",
+)
+
+
+@pytest.mark.parametrize("question", ROUND_7)
+def test_a_person_with_a_category_is_not_answered(tmp_path: Path, question: str) -> None:
+    """Review round 7, B1: "to / from / with Sam" is never dropped for a category or spending
+    total (a "receive" question was answered as Restaurants spending)."""
+    rows = TRANSPORT_ROWS + [("2026-09-12", -3_000, "Pho Tavo", "Restaurants & cafés"),
+                             ("2026-09-13", -1_500, "Cine Orme", "Entertainment")]  # fmt: skip
+    not_answered(question, Context(build(tmp_path / "p.db", rows), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I receive at the restaurant?",  # money in, but the rows would be spending
+    "How much did I spend over $20 and under $50 last month?",  # only one limit can be used
+    "How much did I spend over $20 on groceries last month?",  # a total has no amount limit
+    "How much did I spend on groceries at the end of the month?",  # not a period it reads
+    "How much did I spend on groceries and restaurants last month?",  # two categories
+    "How much did I spend on groceries on Jan 5?",  # a day it does not read
+    "Combien j'ai dépensé en épicerie et au resto le mois dernier ?",
+    "Combien j'ai dépensé plus de 20 $ en épicerie le mois dernier ?",
+])  # fmt: skip
+def test_any_word_the_plan_does_not_use_means_no_answer(tmp_path: Path, question: str) -> None:
+    """Fail closed (polish batch 1c): a limit, a person, a name or any other word the parser did
+    not use to build the plan means it does not answer."""
+    not_answered(question, Context(build(tmp_path / "x.db", TRANSPORT_ROWS), ACCOUNT, TODAY))
+
+
+@pytest.mark.parametrize("question", [
+    "How much did I spend at metro on groceries last month?",
+    "Combien j'ai dépensé chez metro en épicerie le mois dernier ?",
+])  # fmt: skip
+def test_a_merchant_then_a_category_answers_within_the_category(
+    tmp_path: Path, question: str
+) -> None:
+    """The category after "at X" narrows the merchant as one said before it does."""
+    rows = TRANSPORT_ROWS + METRO_STORE + [("2026-09-26", -500, "Métro Plus", "Shopping")]
+    ctx = Context(build(tmp_path / "m.db", rows), ACCOUNT, TODAY)
+    data = plan_for(question, ctx)
+    assert data["steps"][0]["categories"] == ["Groceries"]
+    assert data["steps"][0]["merchants"] == ["metro"]
+    assert run(parse(data), ctx).result.value == 10_000

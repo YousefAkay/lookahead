@@ -116,9 +116,17 @@ def test_anything_else_gets_the_honest_refusal_with_examples(isolated: Path) -> 
     assert "advice" in answer_of(at)
 
 
-def test_a_merchant_not_in_the_data(isolated: Path) -> None:
-    at = asked("How much did I spend at Zzyzx Emporium last month?")
-    assert answer_of(at) == "No merchant like “zzyzx emporium” in your data."
+@pytest.mark.parametrize("question", [
+    "How much did I spend at Zzyzx Emporium last month?",
+    "How much did I spend on groceries at Lumenwick last month?",
+    "How much did I pay to Sam at the cinema last month?",
+    "Combien j'ai reçu de Sam au restaurant ?",
+])  # fmt: skip
+def test_a_name_the_parser_does_not_know_is_not_answered(isolated: Path, question: str) -> None:
+    """Fail closed (polish batch 1c): a name that is no merchant of the demo account and no
+    category word, or a person, gets the generic refusal with examples, never a total."""
+    at = asked(question)
+    assert answer_of(at) == "I can't answer that yet."
 
 
 def test_several_matching_merchants_ask_back_with_buttons(isolated: Path) -> None:
@@ -160,10 +168,10 @@ def test_the_page_writes_nothing(isolated: Path) -> None:
 @pytest.mark.parametrize(("question", "note"), [
     ("How much did I spend at Metro last month?",
      "No merchant called metro; showing Transport instead."),
-    ("How much did I spend on groceries at Lumenwick last month?",
-     "No merchant called lumenwick; showing Groceries instead."),
-    ("Combien j'ai dépensé en épicerie chez lumenwick le mois dernier ?",
-     "No merchant called lumenwick; showing Groceries instead."),
+    ("How much did I spend on groceries at metro last month?",
+     "No merchant called metro; showing Groceries instead."),
+    ("Combien j'ai dépensé en épicerie chez metro le mois dernier ?",
+     "No merchant called metro; showing Groceries instead."),
 ])  # fmt: skip
 def test_a_category_shown_for_a_name_says_so_on_the_page(
     isolated: Path, question: str, note: str

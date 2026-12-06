@@ -10,9 +10,13 @@ import pytest
 from lookahead.ask.offline import parse_question
 from lookahead.ask.plan import check_phrases, parse
 
+# The made-up merchants these questions name: the app always passes the account's merchant names,
+# and a name that is none of them is not answered (polish batch 1c, fail closed).
+NAMES = ("Cafe Velisaro", "Quorvel Market", "Pho Tavo")
+
 
 def plan_of(question: str) -> list[dict[str, Any]]:
-    data = parse_question(question)
+    data = parse_question(question, NAMES)
     assert data is not None, question
     check_phrases(parse(data), question)
     return data["steps"]  # type: ignore[no-any-return]
