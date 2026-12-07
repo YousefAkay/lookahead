@@ -154,6 +154,7 @@ if not has_categories(conn, account):
     st.markdown(f"<h1>{TITLE}</h1>", unsafe_allow_html=True)
     needs_categories(conn, db_path, account, source)  # Budgets are by category
     st.stop()
+needs_categories(conn, db_path, account, source)  # has categories: shows a just-done run's note
 
 forecast = budget_forecast(conn, account, stored_key)
 if forecast is None or forecast.inputs is None:

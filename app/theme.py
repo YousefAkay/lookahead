@@ -1519,7 +1519,9 @@ def get_started(db_path: Path, empty: bool = False) -> None:
     what to import and how, in plain steps, instead of a bare command line."""
     first = ("Your database has no transactions yet." if empty
              else "There is no data on this computer yet.")  # fmt: skip
-    command = f"python -m lookahead.ingest {IMPORT_FOLDER} --db {db_path}"
+    import shlex
+
+    command = f"python -m lookahead.ingest {IMPORT_FOLDER} --db {shlex.quote(str(db_path))}"
     with st.container(border=True, key="card-get-started"):
         st.markdown("<h2>Get started</h2>", unsafe_allow_html=True)
         st.markdown(
@@ -1530,10 +1532,10 @@ def get_started(db_path: Path, empty: bool = False) -> None:
             "more gives the forecast and the recurring payments more to go on.\n"
             f"2. **Put the files in one folder:** `{IMPORT_FOLDER}`, inside the app's folder.\n"
             "3. **Import them.** In a terminal, in the app's folder, run the line below. It "
-            "prints counts only, and rows already stored are skipped, so a file imported "
-            "twice is not counted twice.\n"
-            "4. **Come back and reload this page.** It will offer to sort your transactions "
-            "into categories."
+            "prints counts and checks, never your transactions, and rows already stored are "
+            "skipped, so a file imported twice is not counted twice.\n"
+            "4. **Come back and reload this page.** Then the Transactions page offers to sort "
+            "your transactions into categories."
         )
         st.code(command, language="bash")
 

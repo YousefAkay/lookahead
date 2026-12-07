@@ -97,6 +97,10 @@ def test_pages_that_need_categories_offer_the_button(uncategorized: Path, page: 
     at = mine(page)
     assert [b for b in at.button if b.key == "categorize_now"]
     assert "python -m" not in page_text(at)
+    at.button(key="categorize_now").click().run()
+    assert not at.exception, at.exception
+    assert any(str(s.value).startswith("Categorized ") for s in at.success)  # shown here
+    assert "categorized" not in at.session_state  # so no other page shows it later
 
 
 def test_ask_only_reads_so_it_links_to_the_button(uncategorized: Path) -> None:

@@ -337,16 +337,18 @@ def categorize_now(db_path: Path, account: str, settings: Settings,
                    key: bytes | None) -> Summary:  # fmt: skip
     """What `python -m lookahead.categorize` does, for the app's "Categorize now" button (polish
     batch 2-9): the categorizer with the saved settings, then the saved LLM and RAG answers when
-    those are on and the pseudonym key exists. Nothing is sent anywhere."""
+    those are on and the pseudonym key exists. Nothing is sent anywhere. The saved answers are
+    read beside the database (its data folder's cache/), as the To check page reads them."""
+    cache = db_path.parent.parent / "cache"
     conn = connect(db_path)
     try:
         s = categorize(conn, account, settings, model_dir=model_dir_for(db_path))
         if key is not None and llm_fallback.is_on(conn):  # saved answers only
-            llm_fallback.apply(conn, account, key)
+            llm_fallback.apply(conn, account, key, cache / "llm_categories.json")
         if key is not None and categorizer_v2.load_options(conn).rag:  # saved answers only
             from lookahead import rag_categorizer
 
-            rag_categorizer.apply(conn, account, key)
+            rag_categorizer.apply(conn, account, key, cache / "rag_categories.json")
     finally:
         conn.close()
     return s
