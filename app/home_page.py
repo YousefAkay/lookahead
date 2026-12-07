@@ -151,7 +151,7 @@ if facts and account is not None and last_day is not None:
                                                 stored_key, fc), fc)  # fmt: skip
 
 query = choice_query()
-if facts:
+if facts and not is_demo():  # each demo visit starts fresh: nothing to compare (batch 2-7)
     with st.container(border=True, key="card-since"):
         st.markdown("<h2>Since last time</h2>", unsafe_allow_html=True)
         if since_facts is None:
@@ -199,7 +199,7 @@ st.markdown(
     + link_button_html("Recurring payments", "/Recurring", query)
     + link_button_html("Transactions", "/Transactions", query)
     + link_button_html("To check", "/To_check", query)
-    + link_button_html("Label review", "/Label_review", query)
+    + ("" if is_demo() else link_button_html("Label review", "/Label_review", query))
     + "</div>",
     unsafe_allow_html=True,
 )

@@ -21,6 +21,7 @@ from app.theme import (  # noqa: E402
     data_settings,
     demo_database,
     footer,
+    not_in_demo,
     show_table,
     tag_html,
     top_bar,
@@ -51,6 +52,7 @@ bar = st.container(key="topbar")  # the green bar: drawn into once the data date
 
 # --- Which database ---
 source, pseudonymize = data_settings()
+not_in_demo(bar, "Label review", source)  # left out of the public demo (polish batch 2-7)
 if source == "Synthetic demo":
     db_path = demo_database()
 else:

@@ -26,6 +26,7 @@ from app.theme import (  # noqa: E402
     link_button_html,
     money,
     money_short,
+    not_in_demo,
     tag_html,
     top_bar,
 )
@@ -60,6 +61,7 @@ bar = st.container(key="topbar")  # the green bar: drawn into once the data date
 
 # --- Which database ---
 source, pseudonymize = data_settings()
+not_in_demo(bar, TITLE, source)  # left out of the public demo (polish batch 2-7)
 if source == "Synthetic demo":
     db_path = demo_database()
 else:

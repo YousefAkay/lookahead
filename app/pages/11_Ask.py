@@ -29,6 +29,7 @@ from app.theme import (  # noqa: E402
     demo_database,
     fmt_date,
     footer,
+    link_query,
     top_bar,
 )
 from lookahead import demo_mode  # noqa: E402
@@ -98,9 +99,11 @@ WHERE = (
     if demo_mode.is_demo()
     else "on this computer from your data, and nothing is sent anywhere"
 )
+FORECAST_LINK = html.escape(link_query("/Forecast"))
 st.markdown(
-    '<p class="la-sub">Ask about your spending, your forecast, a what-if, your budgets or safe to '
-    f"spend. It is worked out {WHERE}.</p>",
+    '<p class="la-sub">Ask about your spending, your forecast, your budgets or safe to spend. It '
+    f"is worked out {WHERE}. For a what-if, use the &ldquo;What if&hellip;&rdquo; box on the "
+    f'<a href="{FORECAST_LINK}" target="_self">Forecast</a> page.</p>',
     unsafe_allow_html=True,
 )
 if not has_categories(conn, account):

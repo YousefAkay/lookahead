@@ -35,9 +35,7 @@ APP_PAGES: tuple[AppPage, ...] = (
     AppPage("Recurring", "pages/4_Recurring.py", "Recurring", "Recurring"),
     AppPage("Forecast", "pages/5_Forecast.py", "Forecast", "Forecast", "Forecast"),
     # the Plan calculator keeps the Scenario page's file and address, so old links keep working
-    AppPage(
-        "Plan calculator", "pages/9_Scenario.py", "Scenario", "Forecast", "Plan calculator"
-    ),
+    AppPage("Plan calculator", "pages/9_Scenario.py", "Scenario", "Forecast", "Plan calculator"),
     AppPage("Budgets", "pages/10_Budgets.py", "Budgets", "Forecast", "Budgets"),
     AppPage("Ask", "pages/11_Ask.py", "Ask", "Ask"),
     AppPage(
@@ -49,6 +47,10 @@ APP_PAGES: tuple[AppPage, ...] = (
 )
 
 BY_NAME = {p.name: p for p in APP_PAGES}
+# Pages the public demo leaves out of its links (polish batch 2-7): Label review labels my own
+# rows to measure the categorizer, and Since last time compares with my last visit; a demo visit
+# has neither. Their addresses still open and say so.
+DEMO_HIDDEN = frozenset({"Label review", "Since last time"})
 
 
 def path_of(page: AppPage) -> str:
@@ -66,16 +68,18 @@ def section_of(name: str) -> str:
     return page.section if page else name
 
 
-def tabs_of(name: str) -> list[tuple[str, str, bool]]:
-    """The tab row of a page's section: (label, address, current), or [] if it has none."""
+def tabs_of(name: str, demo: bool = False) -> list[tuple[str, str, bool]]:
+    """The tab row of a page's section: (label, address, current), or [] if it has none. In the
+    demo, without the pages it leaves out."""
     page = BY_NAME.get(name)
     if page is None or page.tab is None:
         return []
     return [(p.tab, path_of(p), p.name == name) for p in APP_PAGES
-            if p.section == page.section and p.tab is not None]  # fmt: skip
+            if p.section == page.section and p.tab is not None
+            and not (demo and p.name in DEMO_HIDDEN)]  # fmt: skip
 
 
-def menu_entries() -> list[tuple[str, str, bool, str]]:
+def menu_entries(demo: bool = False) -> list[tuple[str, str, bool, str]]:
     """The phone menu's list of every page: (label, address, indented, page name). Each section
     first (opening on its first page), then the other pages of its tab row, indented."""
     out = []
@@ -84,5 +88,5 @@ def menu_entries() -> list[tuple[str, str, bool, str]]:
         first = pages[0]
         out.append((section, path_of(first), False, first.name))
         out += [(p.tab or p.name, path_of(p), True, p.name) for p in pages[1:]
-                if p.tab is not None]  # fmt: skip
+                if p.tab is not None and not (demo and p.name in DEMO_HIDDEN)]  # fmt: skip
     return out

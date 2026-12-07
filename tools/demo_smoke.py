@@ -15,7 +15,8 @@ Checks: every page opens with the banner, no error box and no browser console er
 two health probes Streamlit's own front end sends when a page is opened by its own address, and,
 on the live link, the requests of Community Cloud's own page around the app); Home says the
 data is made up once (the banner) and opens on synthetic-C; each visitor gets their own visit id,
-kept across top-bar clicks, and each click opens its page with the address bar following; Ask
+kept across top-bar clicks, and each click opens its page with the address bar following; the
+pages the demo leaves out of its links (Label review, Since last time) say so; Ask
 answers a question with its steps and rows; the Scenario chart's title is inside the chart and its
 legend is one row; on Recurring, every card's "Next <date>" stays on one line, for each demo
 account at four window widths; at 1280, 768 and 390 px nothing in the header overlaps Community
@@ -41,7 +42,7 @@ from urllib.parse import urlencode, urlparse
 
 from playwright.sync_api import Browser, Frame, Page, sync_playwright
 
-from app.navigation import APP_PAGES, menu_entries
+from app.navigation import APP_PAGES, DEMO_HIDDEN, menu_entries
 from lookahead.forecast.simulate import N_FUTURES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -234,6 +235,11 @@ def check_pages(page: Page, base: str, visit: str, result: Result) -> None:
         n = errors_on(page)
         result.check(f"{p.name}: opens with the banner and no error box", n == 0,
                      f"{n} error boxes" if n else "")  # fmt: skip
+        if p.name in DEMO_HIDDEN:  # left out of the demo's links; its address says so
+            body = app(page).locator("body").inner_text()
+            result.check(f"{p.name}: says it is not part of the demo",
+                         "It is not part of the demo" in body)  # fmt: skip
+            continue
         if p.name not in NO_ACCOUNT:
             result.check(f"{p.name}: opens on synthetic-C", "account=synthetic-C" in app(page).url,
                          app(page).url.split("?", 1)[-1])  # fmt: skip
@@ -381,7 +387,7 @@ def check_top_bar(page: Page, base: str, visit: str, result: Result) -> None:
     )
     off = [name for name, ok in links if not ok]
     result.check("phone menu: every page listed and on screen (390 px)",
-                 len(links) == len(menu_entries()) and not off,
+                 len(links) == len(menu_entries(demo=True)) and not off,
                  f"{len(links)} links; off-screen: {', '.join(off) or 'none'}")  # fmt: skip
     app(page).locator(".la-menu-list a", has_text="Budgets").first.click()
     deadline = time.monotonic() + 60

@@ -28,7 +28,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
 
-from app.navigation import menu_entries, section_links, section_of, tabs_of
+from app.navigation import DEMO_HIDDEN, menu_entries, section_links, section_of, tabs_of
 from lookahead.alerts import Episode
 from lookahead.demo import (
     FIRST_ACCOUNT,
@@ -253,7 +253,7 @@ def menu_html(active: str, query: str = "") -> str:
     rows are hidden."""
     suffix = f"?{query}" if query else ""
     items = []
-    for label, path, indented, name in menu_entries():
+    for label, path, indented, name in menu_entries(is_demo()):
         current = ' aria-current="page"' if name == active else ""
         css = ' class="la-sub"' if indented else ""
         href = html.escape(in_app(path) + suffix)
@@ -269,7 +269,7 @@ def menu_html(active: str, query: str = "") -> str:
 def section_tabs_html(active: str, query: str = "") -> str:
     """The row of tab links under the bar for a section with more than one page (Transactions,
     Forecast, How it works), the current page marked; "" for the others."""
-    tabs = tabs_of(active)
+    tabs = tabs_of(active, is_demo())
     if not tabs:
         return ""
     suffix = f"?{query}" if query else ""
@@ -1085,6 +1085,28 @@ def coming_up_html(rows: list[tuple[str, str, str, str, bool]]) -> str:
             f"{html.escape(amount)}</span></div>"
         )
     return f'<div style="display: flex; flex-direction: column">{"".join(out)}</div>'
+
+
+NOT_IN_DEMO = {
+    "Label review": "Label review is for labelling your own transactions, to measure how well "
+    "the categories are found. The demo's made-up data has nothing to label.",
+    "Since last time": "Since last time compares your data with the last time you clicked "
+    '"Got it". Each demo visit starts fresh, so there is nothing to compare.',
+}
+
+
+def not_in_demo(slot: "st.delta_generator.DeltaGenerator", title: str, source: str) -> None:
+    """In the public demo, a page it leaves out (DEMO_HIDDEN) says so and stops; its address still
+    opens (polish batch 2-7). Off the demo it does nothing."""
+    if not is_demo() or title not in DEMO_HIDDEN:
+        return
+    top_bar(slot, title, None, source)
+    st.markdown(f"<h1>{html.escape(title)}</h1>", unsafe_allow_html=True)
+    home = html.escape(link_query("/"))
+    st.markdown(f'<p class="la-sub">{html.escape(NOT_IN_DEMO[title])} It is not part of the '
+                f'demo. <a href="{home}" target="_self">Back to Home →</a></p>',
+                unsafe_allow_html=True)  # fmt: skip
+    st.stop()
 
 
 def footer(text: str) -> None:
