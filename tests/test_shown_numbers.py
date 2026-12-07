@@ -16,7 +16,11 @@ record after it (426 figures), and its change from the 2-6 record is pinned the 
 
 Polish batch 2-8 reordered the Forecast page and reworded it (audit item 11):
 tests/fixtures/shown_numbers_after_2-8.json is the record after it (432 figures), its change from
-the 2-6b record pinned the same way."""
+the 2-6b record pinned the same way.
+
+The 2026-12-07 clean-up moved the Forecast page's Planned items to the top of its folded sections:
+tests/fixtures/shown_numbers_after_planned_move.json is the record after it (432 figures); only the
+section's "7" (days) changed place."""
 
 import json
 import os
@@ -31,6 +35,7 @@ BEFORE = ROOT / "tests" / "fixtures" / "shown_numbers_before_2-5.json"
 AFTER_2_6 = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-6.json"
 AFTER_2_6B = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-6b.json"
 AFTER_2_8 = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-8.json"
+AFTER_MOVE = ROOT / "tests" / "fixtures" / "shown_numbers_after_planned_move.json"
 # Batch 2-6, every figure it changed: Home gains the middle future's dip on the two accounts with
 # no safe amount (the day, how far below the buffer, the lowest balance and its day); the Forecast
 # page loses the card (its window, usual spending, amount and "80 of every 100" note).
@@ -57,6 +62,8 @@ CHANGED_2_6B = {
 # futures and the "80% of futures" band (the middle 8 in 10). Nothing else moves.
 GLOSSARY = (["85", "115"], ["500", "80%", "8", "10"])
 CHANGED_2_8 = {f"5_Forecast|synthetic-{name}": GLOSSARY for name in "ABC"}
+# The Planned items move: its "within 7 days" comes earlier on the Forecast page; nothing else.
+MOVED = {f"5_Forecast|synthetic-{name}": (["7"], ["7"]) for name in "ABC"}
 
 
 @pytest.mark.slow
@@ -71,7 +78,7 @@ def test_home_forecast_and_budgets_show_exactly_the_same_figures(tmp_path: Path)
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr[-3000:]
-    before = json.loads(AFTER_2_8.read_text())
+    before = json.loads(AFTER_MOVE.read_text())
     after = json.loads(out.read_text())
     assert sorted(after) == sorted(before)
     for page in before:
@@ -94,6 +101,13 @@ def test_batch_2_6b_changed_only_the_card_wording_figures() -> None:
 def test_batch_2_8_changed_only_the_forecast_pages_wording_figures() -> None:
     assert changes(AFTER_2_6B, AFTER_2_8) == CHANGED_2_8
     assert sum(len(v) for v in json.loads(AFTER_2_6B.read_text()).values()) == 426
+
+
+def test_the_planned_items_move_changed_only_the_order_of_its_own_figure() -> None:
+    assert changes(AFTER_2_8, AFTER_MOVE) == MOVED
+    assert sorted(json.loads(AFTER_2_8.read_text())["5_Forecast|synthetic-A"]) == sorted(
+        json.loads(AFTER_MOVE.read_text())["5_Forecast|synthetic-A"]
+    )
 
 
 def changes(before: Path, after: Path) -> dict[str, tuple[list[str], list[str]]]:

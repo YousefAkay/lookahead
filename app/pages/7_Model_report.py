@@ -22,6 +22,7 @@ import streamlit as st  # noqa: E402
 from app.theme import (  # noqa: E402
     COLORS,
     apply,
+    bar_slot,
     footer,
     no_settings,
     show_table,
@@ -47,7 +48,7 @@ from lookahead.ui import DISCLAIMER  # noqa: E402
 
 apply("Model report")
 no_settings()  # the gear still opens: it says there is nothing to set here
-bar = st.container(key="topbar")
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 top_bar(bar, "Model report", None, "Results", until="Saved test results")
 
 ROOT = Path(__file__).resolve().parents[2]

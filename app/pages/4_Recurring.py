@@ -22,6 +22,7 @@ from app.theme import (  # noqa: E402
     account_setting,
     add_card_html,
     apply,
+    bar_slot,
     data_settings,
     demo_database,
     fmt_date,
@@ -78,7 +79,7 @@ OWN_CATEGORY = "Each payment's own category"
 ADD = "__add__"  # the selection when "Add one I pay" is chosen
 
 apply("Recurring")
-bar = st.container(key="topbar")  # the green bar: drawn into once the data date is known
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 # --- Which database ---
 source, pseudonymize = data_settings()

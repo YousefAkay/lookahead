@@ -11,9 +11,12 @@ app then cannot open anything under data/private) and a demo database in a tempo
 --url, the first page must show the "Demo with made-up data" banner, or it stops before anything
 else.
 
-Checks: every page opens with the banner, no error box and no browser console error (except the
-two health probes Streamlit's own front end sends when a page is opened by its own address, and,
-on the live link, the requests of Community Cloud's own page around the app); Home says the
+Checks: every page opens with the banner and then its own heading (the banner is drawn before a
+page reads anything, so the heading is what shows the page got through), no error box and no
+browser console error (except the two health probes Streamlit's own front end sends when a page is
+opened by its own address, and, on the live link, the requests of Community Cloud's own page around
+the app, its analytics webhook included); when the banner or the heading does not come, or the
+page is still running after 180 s, a screenshot, the page's text and the console go to logs/; Home says the
 data is made up once (the banner) and opens on synthetic-C; each visitor gets their own visit id,
 kept across top-bar clicks, and each click opens its page with the address bar following; the
 pages the demo leaves out of its links (Label review, Since last time) say so; Ask
@@ -64,8 +67,13 @@ def cloud_own(url: str, base: str) -> bool:
     if not where.netloc:  # no address: cannot tell whose, so it counts
         return False
     return where.netloc != urlparse(base).netloc or where.path.startswith("/api/")
+# Community Cloud's own page also posts to an analytics webhook; the browser reports its CORS
+# refusal as a console error of the page, with the app's own address. The app never calls it.
+CLOUD_TEXT = ("webhooks.fivetran.com",)
 WAKE = "get this app back up"  # Community Cloud's page for an app that went to sleep
 WAIT_MS = 180_000
+LOGS = ROOT / "logs"  # git-ignored: what was on screen when an expected element did not appear
+SEEN: list[str] = []  # every console message of the run, for those captures
 NO_ACCOUNT = {"Model report", "Time machine"}  # pages not about one demo account
 
 
@@ -121,18 +129,48 @@ def app(page: Page) -> Frame:
     return page.main_frame
 
 
+def capture(page: Page, why: str) -> list[Path]:
+    """Save what is on screen (a screenshot, the app's text, the console so far) to logs/ and
+    print the file names. The demo shows made-up data only."""
+    LOGS.mkdir(exist_ok=True)
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", why)[:40]
+    stem = LOGS / f"smoke-{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    shot, text = stem.with_suffix(".png"), stem.with_suffix(".txt")
+    try:
+        page.screenshot(path=str(shot), full_page=True)
+    except Exception as e:  # noqa: BLE001 - keep going: the text matters more
+        shot.with_suffix(".png.failed").write_text(repr(e))
+    try:
+        body = app(page).locator("body").inner_text(timeout=10_000)
+    except Exception as e:  # noqa: BLE001
+        body = f"(could not read the page: {e!r})"
+    text.write_text(f"{why}\naddress: {page.url}\nframe: {app(page).url}\n\n{body}\n\n"
+                    "--- console ---\n" + "\n".join(SEEN))  # fmt: skip
+    files = [f for f in (shot, text) if f.exists()]
+    print("saved " + ", ".join(str(f) for f in files), flush=True)
+    return files
+
+
 def settle(page: Page) -> None:
-    """Wait until the page shows the banner and Streamlit has finished running the script."""
+    """Wait until the page shows the banner and its own heading, and Streamlit has finished
+    running the script. The banner is drawn before the page reads anything, so the heading is
+    what shows the page itself got through; if either is missing, what is on screen is saved."""
     deadline = time.monotonic() + WAIT_MS / 1000
-    while not app(page).locator(".la-demo-banner").count():  # Cloud's frame may come later
-        if time.monotonic() > deadline:
-            raise TimeoutError("no demo banner after 180 s")
-        page.wait_for_timeout(300)
-    app(page).wait_for_function(
-        "() => document.querySelector('[data-testid=\"stApp\"]')"
-        "?.getAttribute('data-test-script-state') === 'notRunning'",
-        timeout=WAIT_MS,
-    )
+    for what, selector in (("demo banner", ".la-demo-banner"), ("page heading", "h1")):
+        while not app(page).locator(selector).count():  # Cloud's frame may come later
+            if time.monotonic() > deadline:
+                capture(page, f"no {what}")
+                raise TimeoutError(f"no {what} after 180 s")
+            page.wait_for_timeout(300)
+    try:
+        app(page).wait_for_function(
+            "() => document.querySelector('[data-testid=\"stApp\"]')"
+            "?.getAttribute('data-test-script-state') === 'notRunning'",
+            timeout=WAIT_MS,
+        )
+    except Exception:
+        capture(page, "script still running")
+        raise
     page.wait_for_timeout(700)  # charts draw just after the script ends
 
 
@@ -165,6 +203,7 @@ def first_visit(page: Page, base: str, result: Result) -> bool:
             break
         page.wait_for_timeout(500)
     if not app(page).locator(".la-demo-banner").count():
+        capture(page, "first page no banner")
         result.check("the first page is the demo (banner shown)", False, "no banner: stopped")
         return False
     settle(page)
@@ -469,10 +508,13 @@ def run(base: str, shots: Path | None, hosted: bool = False) -> int:
 
     def on_console(msg) -> None:  # type: ignore[no-untyped-def]
         nonlocal probes
+        SEEN.append(f"{time.strftime('%H:%M:%S')} {msg.type}: {msg.text[:300]}")
         if msg.type != "error":
             return
         if PROBE.search(msg.location.get("url", "")):
             probes += 1
+        elif hosted and any(host in msg.text for host in CLOUD_TEXT):
+            cloud.append(next(host for host in CLOUD_TEXT if host in msg.text))
         elif hosted and cloud_own(msg.location.get("url", ""), base):
             cloud.append(urlparse(msg.location.get("url", "")).netloc
                          + urlparse(msg.location.get("url", "")).path)  # fmt: skip

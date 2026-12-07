@@ -819,16 +819,25 @@ def demo_intro_html() -> str:
     )
 
 
+def bar_slot() -> "st.delta_generator.DeltaGenerator":
+    """The place for the green bar, made right after `apply` and filled once the data is known
+    (`top_bar`). On the demo the banner is drawn under it at once, before the page reads anything,
+    so every page says it is the demo even if what follows fails or takes long."""
+    slot = st.container(key="topbar")
+    if is_demo():
+        st.markdown(demo_banner_html(), unsafe_allow_html=True)
+    return slot
+
+
 def top_bar(slot: "st.delta_generator.DeltaGenerator", active: str, data_to: date | None,
             source: str, until: str | None = None) -> None:  # fmt: skip
-    """Draw the green bar into the container `slot` (made first, filled once the data is known)."""
+    """Draw the green bar into the container `slot` (from `bar_slot`, filled once the data is
+    known)."""
     with slot:
         st.markdown(
             top_bar_html(active, PAGES, data_to, source, choice_query(), until),
             unsafe_allow_html=True,
         )
-        if is_demo():  # every page draws the bar, so every page says it is the demo
-            st.markdown(demo_banner_html(), unsafe_allow_html=True)
 
 
 # --- The data and account choice survives a click on the top bar ---

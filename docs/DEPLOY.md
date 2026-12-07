@@ -11,7 +11,7 @@ dependencies" pages):
 | What | Where | Note |
 |---|---|---|
 | Entry point (main file path) | `app/Home.py` | the other pages are found in `app/pages/` next to it |
-| Dependencies | `requirements.txt` at the repository root | exact pins; installed with pip |
+| Dependencies | `requirements.txt` at the repository root | exact pins of what the app runs on, installed with pip; test and lint tools are in `requirements-dev.txt`, which Cloud does not install, and tool settings are in `ruff.toml` and `pytest.ini` (no `pyproject.toml`, so Cloud sees one requirements file) |
 | Python version | chosen in the deploy dialog: **3.13** | the repository is written and tested on 3.13 |
 | Config | `.streamlit/config.toml` at the root | the only config file Community Cloud reads; the app runs from the repository root |
 | Demo switch | the secret `LOOKAHEAD_DEMO = "1"` | a root-level secret becomes an environment variable when the server starts |
@@ -78,8 +78,11 @@ python -m playwright install chromium
 Before a deploy (it starts a local demo on a fresh temporary database):
 `python -m tools.demo_smoke`. After a deploy: `python -m tools.demo_smoke --url <the link>`; its
 first line gives the time the first page took, which after a sleep is the wake time. It stops at
-once if the first page has no "Demo with made-up data" banner. `--screenshots docs/img` also saves
-the three README pictures.
+once if the first page has no "Demo with made-up data" banner. Each page must show the banner
+(drawn before the page reads anything) and then its own heading. If either does not appear, or the
+page is still running after 180 s, it saves a screenshot, the page's text and the browser console
+so far to `logs/` (git-ignored; the demo's made-up data only) and prints the file names.
+`--screenshots docs/img` also saves the three README pictures.
 
 On Community Cloud the app runs in a frame inside Cloud's own page, and Cloud adds its toolbar
 (Fork and GitHub for a visitor; Share, star, edit and GitHub for the owner) to the top right of

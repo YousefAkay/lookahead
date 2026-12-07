@@ -22,6 +22,7 @@ from app.theme import (  # noqa: E402
     account_setting,
     alert_episodes_html,
     apply,
+    bar_slot,
     cached_safe_to_spend,
     callout_html,
     chart_legend_html,
@@ -98,7 +99,7 @@ from lookahead.views import accounts, import_status, transactions  # noqa: E402
 WAITING = f"Simulating {N_FUTURES} futures… This takes a few seconds."
 
 apply("Forecast")
-bar = st.container(key="topbar")  # the green bar: drawn into once the data date is known
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 # --- Settings (under the gear): data, account, forecast settings ---
 source, pseudonymize = data_settings()
@@ -573,7 +574,8 @@ with coming_up, st.container(border=True, key="card-coming"):
     head[1].markdown(
         f'<p style="margin: 0; text-align: right"><a href="{to_recurring}" '
         f'target="_self" style="font-size: 14px; font-weight: 700; color: {COLORS.green_dark}">'
-        "All recurring →</a></p>",
+        'All recurring →</a><br><a href="#planned" target="_self" style="font-size: 14px; '
+        f'font-weight: 700; color: {COLORS.green_dark}">Add a planned item ↓</a></p>',
         unsafe_allow_html=True,
     )
     if forecast.items:
@@ -624,6 +626,54 @@ if scenario_result is not None:
 # --- The explanations, folded ---
 st.markdown('<div id="evidence"></div>', unsafe_allow_html=True)
 with st.container(key="evidence"):
+    # Planned items first of the folded sections, with its own anchor: Coming up links here
+    st.markdown('<div id="planned"></div>', unsafe_allow_html=True)
+    with st.expander(
+        "Planned items (money in or out that you enter)",
+        expanded=True,  # open, so the form is there when Coming up's link lands on it
+    ):
+        st.caption(
+            "A payment or deposit you know is coming: a term payment, an expected deposit, a "
+            'purchase. It is placed exactly on its day, labelled "entered", and never guessed '
+            "or moved. Only days inside the forecast period change the forecast. When a real "
+            "transaction of about the same amount posts within 7 days of it, it says received and "
+            "is no longer placed."
+        )
+        if forecast.planned:
+            show_table(planned_table(list(forecast.planned), start.first_day, start.last_day,
+                                     forecast.received),
+                       money=["Amount ($)"], dates=["Date", "Entered on"],
+                       money_in=["Amount ($)"])  # fmt: skip
+        else:
+            st.caption("No planned items.")
+        with st.form("planned_form"):
+            planned_day = st.date_input("Day", value=start.first_day, key="planned_date",
+                                        format="YYYY/MM/DD")  # fmt: skip
+            planned_way = st.radio("Direction", ["Money out", "Money in"], horizontal=True,
+                                   key="planned_direction")  # fmt: skip
+            planned_size = st.number_input("Amount ($)", min_value=0.0, step=50.0,
+                                           key="planned_amount")  # fmt: skip
+            planned_what = st.text_input("What it is", key="planned_description")
+            add_one = st.form_submit_button("Add planned item")
+        if add_one and isinstance(planned_day, date):
+            sign = 1 if planned_way == "Money in" else -1
+            try:  # dollars only on screen; cents are stored
+                add_planned(conn, account, planned_day, sign * round(planned_size * 100),
+                            planned_what)  # fmt: skip
+            except ValueError as problem:
+                st.warning(f"Could not save: {problem}")
+            else:
+                st.rerun()
+        if forecast.planned:
+            by_id = {p.item_id: p for p in forecast.planned}
+            gone = st.selectbox(
+                "Remove an item", list(by_id), key="planned_remove",
+                format_func=lambda i: f"{fmt_date(by_id[i].day)} · {by_id[i].description}",
+            )  # fmt: skip
+            if st.button("Remove planned item"):
+                remove_planned(conn, account, gone)
+                st.rerun()
+
     with st.expander("Assumptions behind this forecast", expanded=False):
         counts = {
             b: sum(i.basis == b for i in forecast.items)
@@ -789,54 +839,8 @@ with st.container(key="evidence"):
         if forecast.large_deposits:
             st.info(
                 "You sometimes receive large deposits. If you expect one, add it as a planned "
-                'deposit. Use "Planned items" below.'
+                'deposit. Use "Planned items" above.'
             )
-
-    with st.expander(
-        "Planned items (money in or out that you enter)",
-        expanded=bool(forecast.planned),
-    ):
-        st.caption(
-            "A payment or deposit you know is coming: a term payment, an expected deposit, a "
-            'purchase. It is placed exactly on its day, labelled "entered", and never guessed '
-            "or moved. Only days inside the forecast period change the forecast. When a real "
-            "transaction of about the same amount posts within 7 days of it, it says received and "
-            "is no longer placed."
-        )
-        if forecast.planned:
-            show_table(planned_table(list(forecast.planned), start.first_day, start.last_day,
-                                     forecast.received),
-                       money=["Amount ($)"], dates=["Date", "Entered on"],
-                       money_in=["Amount ($)"])  # fmt: skip
-        else:
-            st.caption("No planned items.")
-        with st.form("planned_form"):
-            planned_day = st.date_input("Day", value=start.first_day, key="planned_date",
-                                        format="YYYY/MM/DD")  # fmt: skip
-            planned_way = st.radio("Direction", ["Money out", "Money in"], horizontal=True,
-                                   key="planned_direction")  # fmt: skip
-            planned_size = st.number_input("Amount ($)", min_value=0.0, step=50.0,
-                                           key="planned_amount")  # fmt: skip
-            planned_what = st.text_input("What it is", key="planned_description")
-            add_one = st.form_submit_button("Add planned item")
-        if add_one and isinstance(planned_day, date):
-            sign = 1 if planned_way == "Money in" else -1
-            try:  # dollars only on screen; cents are stored
-                add_planned(conn, account, planned_day, sign * round(planned_size * 100),
-                            planned_what)  # fmt: skip
-            except ValueError as problem:
-                st.warning(f"Could not save: {problem}")
-            else:
-                st.rerun()
-        if forecast.planned:
-            by_id = {p.item_id: p for p in forecast.planned}
-            gone = st.selectbox(
-                "Remove an item", list(by_id), key="planned_remove",
-                format_func=lambda i: f"{fmt_date(by_id[i].day)} · {by_id[i].description}",
-            )  # fmt: skip
-            if st.button("Remove planned item"):
-                remove_planned(conn, account, gone)
-                st.rerun()
 
     with st.expander("Recurring payments placed in this period", expanded=False):
         if forecast.items:

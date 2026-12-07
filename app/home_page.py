@@ -16,6 +16,7 @@ import streamlit as st  # noqa: E402
 from app.theme import (  # noqa: E402
     account_setting,
     apply,
+    bar_slot,
     cached_home_forecast,
     cached_recurring_count,
     cached_safe_to_spend,
@@ -58,7 +59,7 @@ def safety_buffer_now(path: Path) -> int:
 
 
 apply("Home")
-bar = st.container(key="topbar")  # the green bar: drawn into once the data date is known
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 source, _ = data_settings()
 if source == "Synthetic demo":

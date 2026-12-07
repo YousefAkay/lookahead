@@ -48,3 +48,16 @@ def test_the_page_says_you_not_i(isolated: Path) -> None:  # noqa: F811
     labels = " ".join(e.label for e in on(FORECAST, "synthetic-C").expander)
     for first_person in ("that I enter", "entered by me", "Added by me", "my own account"):
         assert first_person not in text and first_person not in labels
+
+
+def test_planned_items_is_easy_to_find(isolated: Path) -> None:  # noqa: F811
+    """Clean-up 2026-12-07: Planned items is the first folded section and open (its form shows),
+    and Coming up links to it."""
+    at = on(FORECAST, "synthetic-B")
+    labels = [e.label for e in at.expander]
+    planned = labels.index("Planned items (money in or out that you enter)")
+    assert planned < labels.index("Assumptions behind this forecast")
+    assert at.expander[planned].proto.expanded is True
+    text = page_text(at)
+    assert '<div id="planned"></div>' in text and 'href="#planned"' in text
+    assert "Add a planned item ↓" in text

@@ -1,4 +1,12 @@
 # Development tools only. Not installed on the demo server, which reads requirements.txt.
 # After installing, download the browser once: python -m playwright install chromium
 -r requirements.txt
+# Tests and lint, exact pins (with what they pull in), at the versions the full suite passes with.
+execnet==2.1.2
+iniconfig==2.3.1
+pluggy==1.7.0
+Pygments==2.21.0
+pytest-xdist==3.8.0
+pytest==9.1.1
+ruff==0.16.9
 playwright==1.63.0  # tools/demo_smoke.py: the demo smoke test and README pictures

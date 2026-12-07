@@ -19,6 +19,7 @@ from app import smarter_categories  # noqa: E402
 from app.theme import (  # noqa: E402
     account_setting,
     apply,
+    bar_slot,
     data_settings,
     demo_database,
     footer,
@@ -50,7 +51,7 @@ from lookahead.ui import (  # noqa: E402
 from lookahead.views import accounts, last_posted, transactions  # noqa: E402
 
 apply("To check")
-bar = st.container(key="topbar")  # the green bar: drawn into once the data date is known
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 # --- Which database ---
 source, pseudonymize = data_settings()

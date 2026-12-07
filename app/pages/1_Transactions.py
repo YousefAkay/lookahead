@@ -18,6 +18,7 @@ import streamlit as st  # noqa: E402
 from app.theme import (  # noqa: E402
     account_setting,
     apply,
+    bar_slot,
     categorize_now,
     data_settings,
     demo_database,
@@ -54,7 +55,7 @@ from lookahead.views import (  # noqa: E402
 PAGE_ROWS = 50  # rows shown at first, and each time "Show more" is pressed
 
 apply("Transactions")
-bar = st.container(key="topbar")  # the green bar: drawn into once the data date is known
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 # --- Which database ---
 source, pseudonymize = data_settings()

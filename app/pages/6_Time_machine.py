@@ -19,6 +19,7 @@ import streamlit as st  # noqa: E402
 
 from app.theme import (  # noqa: E402
     apply,
+    bar_slot,
     callout_html,
     chart_legend_html,
     fit_y_range,
@@ -58,7 +59,7 @@ from lookahead.ui import DISCLAIMER  # noqa: E402
 SOURCE = "Synthetic data"
 apply("Time machine")
 no_settings()  # the gear still opens: it says there is nothing to set here
-bar = st.container(key="topbar")
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 directory = snapshot_dir()
 personas = available_personas(directory)

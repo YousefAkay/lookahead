@@ -25,6 +25,7 @@ import streamlit as st  # noqa: E402
 from app.theme import (  # noqa: E402
     account_setting,
     apply,
+    bar_slot,
     data_settings,
     demo_database,
     fmt_date,
@@ -63,7 +64,7 @@ BUDGET_EXAMPLE = "How am I doing on my Shopping budget?"
 MAX_ROWS_SHOWN = 200
 
 apply(TITLE)
-bar = st.container(key="topbar")
+bar = bar_slot()  # the green bar, filled once the data date is known (demo: banner now)
 
 # --- Which database ---
 source, pseudonymize = data_settings()
