@@ -12,7 +12,11 @@ figure, so nothing else moved.
 
 Polish batch 2-6b changed the card's wording on purpose (one day for a dip, "Below your buffer
 now", the window named in the sentence): tests/fixtures/shown_numbers_after_2-6b.json is the
-record after it (426 figures), and its change from the 2-6 record is pinned the same way."""
+record after it (426 figures), and its change from the 2-6 record is pinned the same way.
+
+Polish batch 2-8 reordered the Forecast page and reworded it (audit item 11):
+tests/fixtures/shown_numbers_after_2-8.json is the record after it (432 figures), its change from
+the 2-6b record pinned the same way."""
 
 import json
 import os
@@ -26,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BEFORE = ROOT / "tests" / "fixtures" / "shown_numbers_before_2-5.json"
 AFTER_2_6 = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-6.json"
 AFTER_2_6B = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-6b.json"
+AFTER_2_8 = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-8.json"
 # Batch 2-6, every figure it changed: Home gains the middle future's dip on the two accounts with
 # no safe amount (the day, how far below the buffer, the lowest balance and its day); the Forecast
 # page loses the card (its window, usual spending, amount and "80 of every 100" note).
@@ -47,6 +52,11 @@ CHANGED_2_6B = {
     "5_Forecast|synthetic-C": (["Oct 31"], ["1", "5", "30"]),
     "10_Budgets|synthetic-C": (["Oct 31"], ["1", "5", "30"]),
 }
+# Batch 2-8, every figure it changed: on the Forecast page the Big one-time events note no longer
+# gives the pass-through's "85 to 115 percent", and the new glossary line names the 500 simulated
+# futures and the "80% of futures" band (the middle 8 in 10). Nothing else moves.
+GLOSSARY = (["85", "115"], ["500", "80%", "8", "10"])
+CHANGED_2_8 = {f"5_Forecast|synthetic-{name}": GLOSSARY for name in "ABC"}
 
 
 @pytest.mark.slow
@@ -61,12 +71,12 @@ def test_home_forecast_and_budgets_show_exactly_the_same_figures(tmp_path: Path)
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr[-3000:]
-    before = json.loads(AFTER_2_6B.read_text())
+    before = json.loads(AFTER_2_8.read_text())
     after = json.loads(out.read_text())
     assert sorted(after) == sorted(before)
     for page in before:
         assert after[page] == before[page], page
-    assert sum(len(v) for v in before.values()) == 426
+    assert sum(len(v) for v in before.values()) == 432
 
 
 def test_batch_2_6_changed_only_the_safe_to_spend_figures() -> None:
@@ -79,6 +89,11 @@ def test_batch_2_6_changed_only_the_safe_to_spend_figures() -> None:
 def test_batch_2_6b_changed_only_the_card_wording_figures() -> None:
     assert changes(AFTER_2_6, AFTER_2_6B) == CHANGED_2_6B
     assert sum(len(v) for v in json.loads(AFTER_2_6.read_text()).values()) == 422
+
+
+def test_batch_2_8_changed_only_the_forecast_pages_wording_figures() -> None:
+    assert changes(AFTER_2_6B, AFTER_2_8) == CHANGED_2_8
+    assert sum(len(v) for v in json.loads(AFTER_2_6B.read_text()).values()) == 426
 
 
 def changes(before: Path, after: Path) -> dict[str, tuple[list[str], list[str]]]:

@@ -701,7 +701,7 @@ def test_forecast_page_lists_the_big_one_time_events_it_leaves_out(isolated: Pat
     at.selectbox[0].set_value("synthetic-B").run()
     assert not at.exception, at.exception
     text = page_text(at)
-    assert "Big one-time rows" in text  # the explanation, whether or not there are any
+    assert "at least $500 and at least 5 times your typical row" in text  # the explanation
     events = [
         d.value for d in at.dataframe if list(d.value.columns) == ["Date", "Type", "Amount ($)"]
     ]

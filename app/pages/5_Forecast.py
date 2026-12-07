@@ -166,28 +166,21 @@ names_in_order = list(forecast.items and forecast_table(forecast.items, by_key, 
 
 # --- Title row ---
 today = demo_mode.today(start.first_day - timedelta(days=1))
-title_col, action_col = st.columns([4, 1.3], vertical_alignment="bottom")
-with title_col:
-    st.markdown(
-        f"<h1>Next {len(forecast.days)} days</h1>"
-        f'<p class="la-sub">{fmt_day(start.first_day)} – {fmt_date(start.last_day)} · '
-        f"{html.escape(account)} · buffer {html.escape(money_short(forecast.buffer_cents))}</p>"
-        f'<p class="la-note">The forecast starts on {fmt_date(start.first_day)}, the day after '
-        "the data ends."
-        + (
-            f" Today is {fmt_date(today)}: the days up to today are forecast too, not observed."
-            if today > start.first_day
-            else ""
-        )
-        + "</p>",
-        unsafe_allow_html=True,
+# the title, full width: the warning comes right under it (polish audit item 11)
+st.markdown(
+    f"<h1>Next {len(forecast.days)} days</h1>"
+    f'<p class="la-sub">{fmt_day(start.first_day)} – {fmt_date(start.last_day)} · '
+    f"{html.escape(account)} · buffer {html.escape(money_short(forecast.buffer_cents))}</p>"
+    f'<p class="la-note">The forecast starts on {fmt_date(start.first_day)}, the day after '
+    "the data ends."
+    + (
+        f" Today is {fmt_date(today)}: the days up to today are forecast too, not observed."
+        if today > start.first_day
+        else ""
     )
-with action_col:
-    if st.button("New planned item", type="primary", use_container_width=True):
-        st.session_state["open_planned"] = True
-if not status.reconciled:
-    st.warning("Balances do not add up for this account (see the Transactions page). "
-               "The starting balance may be wrong.")  # fmt: skip
+    + "</p>",
+    unsafe_allow_html=True,
+)
 
 # --- The one-sentence callout, then four number cards ---
 low_day, low_cents = forecast.lowest  # the lowest of the no-randomness estimate
@@ -239,6 +232,10 @@ elif forecast.first_below_buffer is not None:
         f"{fmt_date(forecast.first_below_buffer)}."
     )
 
+if not status.reconciled:
+    st.warning("Balances do not add up for this account (see the Transactions page). "
+               "The starting balance may be wrong.")  # fmt: skip
+
 cards = st.columns(4 if sim is not None else 2)
 with cards[0]:
     st.metric(f"Balance on {fmt_day(start.data_last_updated)}", money(start.balance_cents),
@@ -262,6 +259,15 @@ if sim is not None:
         f'<p class="la-note">We warn when more than {round(PROBABILITY_THRESHOLD * 100)} in 100 '
         "simulated futures dip below your buffer, or when the middle future's lowest balance "
         "is below it.</p>",
+        unsafe_allow_html=True,
+    )
+    # one glossary line for the words every card leans on (polish audit item 11)
+    st.markdown(
+        f'<p class="la-note">Words used here: the <strong>middle future</strong> is the middle of '
+        f"the {sim.futures} simulated futures on each day (half are above it, half below); "
+        "<strong>80% of futures</strong> is the band the middle 8 in 10 of them stay in; "
+        "<strong>irregular deposits</strong> are money in that is not regular income, a refund "
+        "or a big one-time row.</p>",
         unsafe_allow_html=True,
     )
 
@@ -570,8 +576,8 @@ with coming_up, st.container(border=True, key="card-coming"):
         unsafe_allow_html=True,
     )
     if forecast.items:
-        kinds = {"merchant": "Payment", "e-transfer": "e-Transfer", "user": "Added by me",
-                 "own transfer": "Transfer to my own account"}  # fmt: skip
+        kinds = {"merchant": "Payment", "e-transfer": "e-Transfer", "user": "Added by you",
+                 "own transfer": "Transfer to your own account"}  # fmt: skip
         upcoming = []
         for item, name in list(zip(forecast.items, names_in_order, strict=True))[:6]:
             series = by_key.get(item.series_key)
@@ -628,7 +634,7 @@ with st.container(key="evidence"):
             f"used.\n"
             f"- **Recurring payments:** {len(forecast.items)} placed in the period "
             f"({counts['detected']} detected, {counts['confirmed']} confirmed, "
-            f"{counts['entered']} entered by me). Detected ones are used as found; you can "
+            f"{counts['entered']} entered by you). Detected ones are used as found; you can "
             "confirm or change them on the Recurring page.\n"
             f"- **Everyday spending:** the {forecast.method}. It includes transfers to people and "
             "to savings that are not part of a recurring series. Big one-time rows (below) are "
@@ -643,7 +649,7 @@ with st.container(key="evidence"):
         if forecast.planned:
             inside = sum(start.first_day <= p.day <= start.last_day for p in forecast.planned)
             st.markdown(
-                f"- **Planned items:** {len(forecast.planned)} entered by me, {inside} inside "
+                f"- **Planned items:** {len(forecast.planned)} entered by you, {inside} inside "
                 "this period, placed exactly on their days."
             )
         if forecast.has_income:
@@ -766,17 +772,13 @@ with st.container(key="evidence"):
         else:
             st.caption("Not enough history for a whole past week.")
 
-    with st.expander("Big one-time events (not forecast)", expanded=bool(forecast.big_events)):
+    with st.expander("Big one-time events (not forecast)", expanded=False):
         st.caption(
-            "Big one-time rows of the last 13 weeks: a row of at least $500 that is at least 5 "
-            "times the typical row, money out or money in. They are not everyday spending or "
-            "irregular deposits, and the rows listed here are not drawn in the forecast. Big rows "
-            "that keep coming at a similar size are not listed: they are drawn as random arrivals "
-            "(see the assumptions). A big deposit that "
-            "went straight back out (outflows adding up to 85 to 115 percent of it within 14 "
-            "days) is shown with those outflows as a numbered pass-through. A big deposit with "
-            "no such outflows is a large deposit: when one arrives cannot be predicted from "
-            "history."
+            "Rows of the last 13 weeks of at least $500 and at least 5 times your typical row, in "
+            "or out, are left out of the forecast, because when one comes cannot be predicted "
+            "(big rows that keep coming at a similar size are drawn instead; see the "
+            "assumptions). A big deposit that went straight back out within 14 days is listed "
+            "with those payments as one numbered pass-through."
         )
         if forecast.big_events:
             show_table(events_table(list(forecast.big_events)), money=["Amount ($)"],
@@ -790,8 +792,8 @@ with st.container(key="evidence"):
             )
 
     with st.expander(
-        "Planned items (money in or out that I enter)",
-        expanded=bool(forecast.planned) or st.session_state.get("open_planned", False),
+        "Planned items (money in or out that you enter)",
+        expanded=bool(forecast.planned),
     ):
         st.caption(
             "A payment or deposit you know is coming: a term payment, an expected deposit, a "
