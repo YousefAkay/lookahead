@@ -47,9 +47,9 @@ from lookahead.safe_to_spend import (
     SafeToSpend,
     exact_figure,
     middle_dip,
+    page_sentence,
     safe_to_spend,
     safe_to_spend_from,
-    sentence,
     usual_per_day,
 )
 from lookahead.ui import demo_db_path, synthetic_dir
@@ -1100,6 +1100,11 @@ def not_in_demo(slot: "st.delta_generator.DeltaGenerator", title: str, source: s
     opens (polish batch 2-7). Off the demo it does nothing."""
     if not is_demo() or title not in DEMO_HIDDEN:
         return
+    wanted = st.query_params.get(CHOICES["account"], "")
+    if "account" not in st.session_state and 0 < len(wanted) <= 200:
+        # The page stops before its account choice, so the address's account is kept as it came
+        # for the links (the bar, Back to Home); the page opened checks it against its accounts.
+        st.session_state["account"] = wanted
     top_bar(slot, title, None, source)
     st.markdown(f"<h1>{html.escape(title)}</h1>", unsafe_allow_html=True)
     home = html.escape(link_query("/"))
@@ -1420,7 +1425,7 @@ def safe_to_spend_line(s: SafeToSpend | None, before: str = "Safe to spend: ") -
     this; polish batch 2-6)."""
     if s is None:
         return
-    text = html.escape(before + sentence(s)).replace("$", "&#36;")
+    text = html.escape(before + page_sentence(s)).replace("$", "&#36;")
     home = html.escape(link_query("/"))
     st.markdown(f'<p class="la-note">{text} <a href="{home}" target="_self">See the card on '
                 "Home →</a></p>", unsafe_allow_html=True)  # fmt: skip
@@ -1429,8 +1434,10 @@ def safe_to_spend_line(s: SafeToSpend | None, before: str = "Safe to spend: ") -
 def safe_to_spend_card(s: SafeToSpend | None, forecast: Forecast | None = None) -> None:
     """The safe-to-spend card (Home only): the amount a day (or "No safe amount"), the usual
     everyday spending beside it, and the sentence. With no safe amount and `forecast` given, the
-    Forecast page's own figures for the middle future: the day it first goes below the buffer
-    and how far below the buffer its lowest point is. Always labelled an estimate."""
+    Forecast page's own figures for the middle future: the day it first goes below the buffer (or
+    "Below your buffer now" when the forecast starts there) and how far below the buffer its
+    lowest point is. The card names one day for the dip, the Forecast warning's (polish batch
+    2-6b). Always labelled an estimate."""
     if s is None:
         return
     with st.container(border=True, key="card-safe"):
@@ -1461,21 +1468,40 @@ def safe_to_spend_card(s: SafeToSpend | None, forecast: Forecast | None = None) 
                       delta_color="off", delta_arrow="off")  # fmt: skip
         dip = middle_dip(forecast) if s.cents_per_day is None and forecast is not None else None
         if dip is not None:
+            assert forecast is not None and forecast.simulation is not None
+            buffer = f"${s.buffer_cents / 100:,.0f}"  # as the sentence writes it
+            last = forecast.simulation.days[-1]
+            low_on = (f"on {fmt_day(dip.low_day)}, the last day of the forecast, and still falling"
+                      if dip.low_day == last else f"on {fmt_day(dip.low_day)}")  # fmt: skip
             left, right = st.columns(2)
             with left:
-                st.metric("Possible shortfall from", fmt_day(dip.from_day),
-                          "when the middle future first goes below your buffer",
-                          delta_color="off", delta_arrow="off")  # fmt: skip
+                if s.start_balance_cents < s.buffer_cents:
+                    st.metric("Possible shortfall", "Below your buffer now",
+                              f"the forecast starts under your {buffer} buffer",
+                              delta_color="off", delta_arrow="off")  # fmt: skip
+                else:
+                    st.metric("Possible shortfall from", fmt_day(dip.from_day),
+                              "when the middle future first goes below your buffer, the Forecast "
+                              "warning's day", delta_color="off", delta_arrow="off")  # fmt: skip
             with right:
                 st.metric("Below your buffer at the lowest", money(dip.below_cents),
-                          f"the middle future: {money(dip.low_cents)} on {fmt_day(dip.low_day)}, "
-                          "the Forecast page's lowest expected balance",
-                          delta_color="off", delta_arrow="off")  # fmt: skip
+                          f"the middle future: {money(dip.low_cents)} {low_on}, the Forecast "
+                          "page's lowest expected balance", delta_color="off",
+                          delta_arrow="off")  # fmt: skip
         small = f'<p class="la-note">{html.escape(exact_figure(s))}</p>' if s.plenty else ""
+        if s.cents_per_day is not None:
+            note = ("At least 80 of every 100 simulated futures stay at or above your buffer on "
+                    "every day of that period at this level, with recurring payments and fees as "
+                    "forecast.")  # fmt: skip
+        else:
+            note = "Recurring payments and fees are counted as forecast."
+            if dip is not None:
+                note += (" The shortfall figures are the Forecast page's middle future (the "
+                         "typical one of the simulated futures, with your usual everyday "
+                         f"spending) over all {HORIZON_DAYS} forecast days.")  # fmt: skip
         st.markdown(
-            f'<p style="margin: 0">{html.escape(sentence(s)).replace("$", "&#36;")}</p>{small}'
-            '<p class="la-note">At least 80 of every 100 simulated futures stay at or above your '
-            "buffer on every day of that period at this level, with recurring payments and fees as "
-            "forecast. It is worked out from your own past weeks: an estimate, not a promise.</p>",
+            f'<p style="margin: 0">{html.escape(page_sentence(s)).replace("$", "&#36;")}</p>'
+            f'{small}<p class="la-note">{html.escape(note, quote=False)} It is worked out from your own past '
+            "weeks: an estimate, not a promise.</p>",
             unsafe_allow_html=True,
         )

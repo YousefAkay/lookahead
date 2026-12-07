@@ -267,6 +267,26 @@ def sentence(s: SafeToSpend) -> str:
         before = s.dip_by + timedelta(days=1)  # dipped by `dip_by`, so before the day after it
         return (f"No safe amount: a dip below your {buffer} buffer is likely before "
                 f"{before:%b} {before.day}, even with no everyday spending.")  # fmt: skip
+    return _with_room(s, until, buffer)
+
+
+def page_sentence(s: SafeToSpend) -> str:
+    """The sentence Home's card and its one-line copies (Forecast, Budgets) show: `sentence`,
+    except with no safe amount from a balance at or above the buffer. There it names no day of its
+    own (the card's one day for the dip is the middle future's, as the Forecast warning says it)
+    and says which days it covers: up to the next expected income, or the next N days (polish
+    batch 2-6b). Wording only: the same rule and figures."""
+    if s.cents_per_day is None and s.start_balance_cents >= s.buffer_cents:
+        buffer = f"${s.buffer_cents / 100:,.0f}"
+        window = (f"before your next expected income on {s.income_day:%b} {s.income_day.day}"
+                  if s.income_day is not None else f"in the next {s.days} days")  # fmt: skip
+        return (f"No safe amount: even with no everyday spending, more than 1 in 5 simulated "
+                f"futures go below your {buffer} buffer {window}.")  # fmt: skip
+    return sentence(s)
+
+
+def _with_room(s: SafeToSpend, until: str, buffer: str) -> str:
+    """`sentence` when there is a safe amount."""
     more = "or more " if s.capped else ""
     if s.plenty:
         usual = f"{usual_per_day(s)}/day"

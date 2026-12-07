@@ -78,3 +78,24 @@ def test_ask_points_to_the_forecast_for_a_what_if(
     assert "a what-if, your budgets" not in text
     assert "For a what-if, use the &ldquo;What if&hellip;&rdquo; box on the" in text
     assert 'href="Forecast' in text
+
+
+@pytest.mark.slow
+def test_a_hidden_page_keeps_the_account_its_address_carries(
+    isolated: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An old or typed link to a hidden page keeps its account in Back to Home and the bar's
+    links (it stops before its account choice); Home checks the value against its accounts."""
+    import re
+
+    monkeypatch.setenv("LOOKAHEAD_DEMO", "1")
+    page = ROUTER.parent / "pages" / "8_Since_last_time.py"  # a fresh visit straight to it
+    at = AppTest.from_file(str(page), default_timeout=300)
+    at.query_params["account"] = "synthetic-B"
+    at.run()
+    assert not at.exception, at.exception
+    text = text_of(at)
+    back = re.search(r'href="([^"]*)" target="_self">Back to Home', text)
+    assert back is not None and "account=synthetic-B" in back.group(1)
+    assert "account=synthetic-C" not in text

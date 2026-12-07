@@ -1178,8 +1178,16 @@ def test_no_safe_amount_shows_the_forecast_pages_dip(isolated: Path, account: st
     gap = next(m for m in home.metric if m.label == "Below your buffer at the lowest")
     assert gap.value == money(buffer * 100 - low_cents)
     assert f"the middle future: {low.value} on {low_day}," in str(gap.delta)
-    day = metric(home, "Possible shortfall from")
-    assert f"around <strong>{day}</strong>" in page_text(forecast)
+    if account == "synthetic-A":  # starts below the buffer (polish batch 2-6b)
+        assert metric(home, "Possible shortfall") == "Below your buffer now"
+        assert not [m for m in home.metric if m.label == "Possible shortfall from"]
+    else:
+        day = metric(home, "Possible shortfall from")
+        assert f"around <strong>{day}</strong>" in page_text(forecast)
+        # one day for the dip in the card: the sentence names its window, not a day of its own
+        assert ("more than 1 in 5 simulated futures go below your &#36;200 buffer in the next 30 "
+                "days.") in page_text(home)  # fmt: skip
+        assert "even with no everyday spending." not in page_text(home)
     assert "$-" not in page_text(home) and "No safe amount" in page_text(forecast)
 
 

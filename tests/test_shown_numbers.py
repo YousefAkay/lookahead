@@ -8,7 +8,11 @@ folder.
 Polish batch 2-6 changed what is shown on purpose (the Safe to spend card on Home only, the
 dip figures when there is no safe amount): tests/fixtures/shown_numbers_after_2-6.json is the
 record after it (422 figures), and the change from the 2-5 record is pinned below figure by
-figure, so nothing else moved."""
+figure, so nothing else moved.
+
+Polish batch 2-6b changed the card's wording on purpose (one day for a dip, "Below your buffer
+now", the window named in the sentence): tests/fixtures/shown_numbers_after_2-6b.json is the
+record after it (426 figures), and its change from the 2-6 record is pinned the same way."""
 
 import json
 import os
@@ -21,6 +25,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 BEFORE = ROOT / "tests" / "fixtures" / "shown_numbers_before_2-5.json"
 AFTER_2_6 = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-6.json"
+AFTER_2_6B = ROOT / "tests" / "fixtures" / "shown_numbers_after_2-6b.json"
 # Batch 2-6, every figure it changed: Home gains the middle future's dip on the two accounts with
 # no safe amount (the day, how far below the buffer, the lowest balance and its day); the Forecast
 # page loses the card (its window, usual spending, amount and "80 of every 100" note).
@@ -30,6 +35,17 @@ CHANGED_2_6 = {
     "5_Forecast|synthetic-A": (["80", "100", "Oct 9", "$35.69", "30"], []),
     "5_Forecast|synthetic-B": (["$366", "80%", "80", "100", "Oct 15", "$43.19", "30"], []),
     "5_Forecast|synthetic-C": (["80", "100", "30", "$23.42", "30"], []),
+}
+# Batch 2-6b, every figure it changed: on synthetic-A (starts below the buffer) "Possible
+# shortfall from Oct 2" becomes "Below your buffer now" (the forecast starts under the $200
+# buffer); on synthetic-C the sentence's no-spending day (Oct 31) becomes its window ("more than 1
+# in 5 ... in the next 30 days"), on Home and in the Forecast and Budgets lines. With no safe
+# amount, Home's note no longer says "80 of every 100" and names the 30 forecast days instead.
+CHANGED_2_6B = {
+    "Home|synthetic-A": (["80", "100", "Oct 2"], ["30", "$200"]),
+    "Home|synthetic-C": (["Oct 31", "80", "100"], ["1", "5", "30", "30"]),
+    "5_Forecast|synthetic-C": (["Oct 31"], ["1", "5", "30"]),
+    "10_Budgets|synthetic-C": (["Oct 31"], ["1", "5", "30"]),
 }
 
 
@@ -45,21 +61,32 @@ def test_home_forecast_and_budgets_show_exactly_the_same_figures(tmp_path: Path)
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr[-3000:]
-    before = json.loads(AFTER_2_6.read_text())
+    before = json.loads(AFTER_2_6B.read_text())
     after = json.loads(out.read_text())
     assert sorted(after) == sorted(before)
     for page in before:
         assert after[page] == before[page], page
-    assert sum(len(v) for v in before.values()) == 422
+    assert sum(len(v) for v in before.values()) == 426
 
 
 def test_batch_2_6_changed_only_the_safe_to_spend_figures() -> None:
     """The 2-6 record is the 2-5 record with exactly the figures listed in CHANGED_2_6 taken out
     and put in (each in place, the rest in the same order)."""
+    assert changes(BEFORE, AFTER_2_6) == CHANGED_2_6
+    assert sum(len(v) for v in json.loads(BEFORE.read_text()).values()) == 431
+
+
+def test_batch_2_6b_changed_only_the_card_wording_figures() -> None:
+    assert changes(AFTER_2_6, AFTER_2_6B) == CHANGED_2_6B
+    assert sum(len(v) for v in json.loads(AFTER_2_6.read_text()).values()) == 422
+
+
+def changes(before: Path, after: Path) -> dict[str, tuple[list[str], list[str]]]:
+    """Per page, the figures taken out of `before` and put into `after` (each in place)."""
     import difflib
 
-    old = json.loads(BEFORE.read_text())
-    new = json.loads(AFTER_2_6.read_text())
+    old = json.loads(before.read_text())
+    new = json.loads(after.read_text())
     assert sorted(old) == sorted(new)
     changed = {}
     for page in old:
@@ -72,5 +99,4 @@ def test_batch_2_6_changed_only_the_safe_to_spend_figures() -> None:
                 added += new[page][j1:j2]
         if gone or added:
             changed[page] = (gone, added)
-    assert changed == CHANGED_2_6
-    assert sum(len(v) for v in old.values()) == 431
+    return changed
