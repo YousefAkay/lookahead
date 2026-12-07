@@ -106,8 +106,7 @@ else:
             ("Data to", fmt_date(last_day) if last_day else "No data yet"),
             ("Account", account),
             ("Transactions", f"{status.rows:,}"),
-            ("Recurring payments", recurring,
-             link_query("/Recurring")),
+            ("Recurring payments", recurring, link_query("/Recurring")),
         ]
         top_bar(bar, "Home", last_day, source)
         summary = summarize(conn, account, transactions(conn, account))
@@ -149,7 +148,7 @@ if facts and account is not None and last_day is not None:
     fc = cached_home_forecast(str(db_path), version, account, stored_key)
     if fc is not None and fc.inputs is not None:  # keyed as the Forecast page keys it: shared
         safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_version(fc, version[0]), account,
-                                                stored_key, fc))  # fmt: skip
+                                                stored_key, fc), fc)  # fmt: skip
 
 query = choice_query()
 if facts:

@@ -251,6 +251,7 @@ def test_transactions_page_shows_a_trimmed_table_and_the_rest_behind_details() -
     for hidden in ("Flow", "Flag", "From", "Type"):  # not in the trimmed table
         assert f">{hidden}<" not in html
     assert html.count("<tr") == 51  # the header and the first 50
+
     def holds_the_gear(block: object) -> bool:
         kids = getattr(block, "children", {}).values()
         return any(getattr(c, "type", "") == "popover" for c in kids)
@@ -1119,35 +1120,74 @@ def test_review_page_warns_about_screenshots_only_for_my_data(isolated: Path) ->
 # --- Safe to spend (DECISIONS.md, 2026-10-11) ---
 
 
-def test_forecast_page_shows_safe_to_spend_beside_the_usual_spending(isolated: Path) -> None:
-    at = run(FORECAST)
-    at.selectbox[0].set_value("synthetic-B").run()
+def on(path: Path, account: str) -> AppTest:
+    at = run(path)
+    at.selectbox[0].set_value(account).run()
     assert not at.exception, at.exception
-    text = page_text(at)
-    assert "Safe to spend" in text and "estimate" in text
-    afford = metric(at, "Everyday spending you can afford")
-    usual = metric(at, "Your usual everyday spending")
+    return at
+
+
+def test_the_safe_to_spend_card_is_on_home_and_one_line_elsewhere(isolated: Path) -> None:
+    """Polish batch 2-6 (his Q5 A): the full card on Home only; the Forecast and Budgets pages
+    say it in one line with a link to Home."""
+    home = on(HOME, "synthetic-B")
+    afford = metric(home, "Everyday spending you can afford")
+    usual = metric(home, "Your usual everyday spending")
     assert re.fullmatch(r"\$[\d,]+\+?/day", afford) or afford in (
         "No safe amount",
         "Plenty of room",
     )
     assert re.fullmatch(r"\$[\d,]+\.\d\d/day", usual)
+    forecast = on(FORECAST, "synthetic-B")
+    text = page_text(forecast)
+    assert not [m for m in forecast.metric if m.label == "Everyday spending you can afford"]
+    line = re.search(r'la-note">Safe to spend: (.*?) <a href="(\./[^"]*)" target="_self">See the '
+                     r"card on Home →</a>", text)  # fmt: skip
+    assert line is not None and line.group(2).startswith("./?")
+    assert any(line.group(1) in str(m.value) for m in home.markdown)  # the card's sentence
     # one daily spend (polish batch 2): the banner's "about $X a day" is the card's usual figure
     banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
     assert banner is not None and usual == f"{banner.group(1)}/day"
     assert "We warn when more than 40 in 100 simulated futures dip below your buffer" in text
-    assert "80% confidence" in text or "No safe amount" in text
     if afford == "Plenty of room":  # far above the usual: the exact figure only in small print
-        assert "Plenty of room: you could spend well above your usual" in text
-        assert re.search(r"Exact figure: about \$[\d,]+/day", text)
+        assert "Plenty of room: you could spend well above your usual" in page_text(home)
+        assert re.search(r"Exact figure: about \$[\d,]+/day", page_text(home))
+    budgets = on(APP / "pages" / "10_Budgets.py", "synthetic-B")
+    assert re.search(r"Safe to spend, for all everyday spending \(not changed by budgets\): "
+                     r".*See the card on Home →", page_text(budgets))  # fmt: skip
+    assert not [m for m in budgets.metric if m.label == "Everyday spending you can afford"]
 
 
-def test_safe_to_spend_says_no_safe_amount_plainly_when_already_below(isolated: Path) -> None:
-    at = run(FORECAST)
-    at.selectbox[0].set_value("synthetic-A").run()  # starts below its buffer
-    assert not at.exception, at.exception
-    assert metric(at, "Everyday spending you can afford") == "No safe amount"
-    assert "No safe amount" in page_text(at) and "$-" not in page_text(at)
+@pytest.mark.parametrize("account", ["synthetic-A", "synthetic-C"])
+def test_no_safe_amount_shows_the_forecast_pages_dip(isolated: Path, account: str) -> None:
+    """Polish batch 2-6 (his Q3 A): with no safe amount, Home's card shows the day the middle
+    future first goes below the buffer (the Forecast warning's "around" day) and how far below
+    the buffer its lowest point is: the buffer less the Forecast page's "Lowest expected
+    balance", on the same day. Nothing new is worked out."""
+    from app.theme import money
+
+    home = on(HOME, account)
+    assert metric(home, "Everyday spending you can afford") == "No safe amount"
+    forecast = on(FORECAST, account)
+    low = next(m for m in forecast.metric if m.label == "Lowest expected balance")
+    low_day = str(low.delta).split(",")[0]
+    buffer = int(metric(forecast, "Safety buffer").replace("$", "").replace(",", "").split(".")[0])
+    low_cents = round(
+        float(str(low.value).replace("−", "-").replace("$", "").replace(",", "")) * 100
+    )
+    gap = next(m for m in home.metric if m.label == "Below your buffer at the lowest")
+    assert gap.value == money(buffer * 100 - low_cents)
+    assert f"the middle future: {low.value} on {low_day}," in str(gap.delta)
+    day = metric(home, "Possible shortfall from")
+    assert f"around <strong>{day}</strong>" in page_text(forecast)
+    assert "$-" not in page_text(home) and "No safe amount" in page_text(forecast)
+
+
+def test_with_a_safe_amount_the_card_shows_no_dip(isolated: Path) -> None:
+    home = on(HOME, "synthetic-B")
+    assert metric(home, "Everyday spending you can afford") != "No safe amount"
+    labels = {m.label for m in home.metric}
+    assert not labels & {"Possible shortfall from", "Below your buffer at the lowest"}
 
 
 def test_home_page_shows_safe_to_spend(isolated: Path) -> None:

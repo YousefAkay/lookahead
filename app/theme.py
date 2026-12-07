@@ -46,6 +46,7 @@ from lookahead.recurring_store import Stored
 from lookahead.safe_to_spend import (
     SafeToSpend,
     exact_figure,
+    middle_dip,
     safe_to_spend,
     safe_to_spend_from,
     sentence,
@@ -420,8 +421,7 @@ def payments_table_html(rows: Sequence[tuple[str, str, int, int | None]]) -> str
             f"{shown_balance}</td></tr>"
         )
     return (
-        swipe_hint_html()
-        + f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; '
+        swipe_hint_html() + f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; '
         f'border-radius: 12px">'
         f'<table style="width: 100%; min-width: 480px; border-collapse: collapse; margin: 0; '
         f'font-size: 14px"><thead><tr style="background: {COLORS.bg}">{head}</tr></thead>'
@@ -536,8 +536,7 @@ def transactions_table_html(
             f'white-space: nowrap">{dash if balance is None else money(balance)}</td></tr>'
         )
     return (
-        swipe_hint_html()
-        + f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; '
+        swipe_hint_html() + f'<div style="overflow-x: auto; border: 1px solid {COLORS.hairline}; '
         f'border-radius: 12px">'
         f'<table style="width: 100%; min-width: 560px; border-collapse: collapse; margin: 0; '
         f'font-size: 14px"><thead><tr style="background: {COLORS.bg}">{head}</tr></thead>'
@@ -1394,9 +1393,22 @@ def cached_shortfall(db_path: str, version: object, account: str, key: bytes | N
         conn.close()
 
 
-def safe_to_spend_card(s: SafeToSpend | None) -> None:
-    """The safe-to-spend card: the amount a day (or "No safe amount"), the usual everyday spending
-    beside it, and the sentence. Always labelled an estimate."""
+def safe_to_spend_line(s: SafeToSpend | None, before: str = "Safe to spend: ") -> None:
+    """Safe to spend in one line with a link to the full card on Home (Forecast and Budgets show
+    this; polish batch 2-6)."""
+    if s is None:
+        return
+    text = html.escape(before + sentence(s)).replace("$", "&#36;")
+    home = html.escape(link_query("/"))
+    st.markdown(f'<p class="la-note">{text} <a href="{home}" target="_self">See the card on '
+                "Home →</a></p>", unsafe_allow_html=True)  # fmt: skip
+
+
+def safe_to_spend_card(s: SafeToSpend | None, forecast: Forecast | None = None) -> None:
+    """The safe-to-spend card (Home only): the amount a day (or "No safe amount"), the usual
+    everyday spending beside it, and the sentence. With no safe amount and `forecast` given, the
+    Forecast page's own figures for the middle future: the day it first goes below the buffer
+    and how far below the buffer its lowest point is. Always labelled an estimate."""
     if s is None:
         return
     with st.container(border=True, key="card-safe"):
@@ -1425,6 +1437,18 @@ def safe_to_spend_card(s: SafeToSpend | None) -> None:
             st.metric("Your usual everyday spending", f"{usual_per_day(s)}/day",
                       f"the forecast's average over the next {HORIZON_DAYS} days",
                       delta_color="off", delta_arrow="off")  # fmt: skip
+        dip = middle_dip(forecast) if s.cents_per_day is None and forecast is not None else None
+        if dip is not None:
+            left, right = st.columns(2)
+            with left:
+                st.metric("Possible shortfall from", fmt_day(dip.from_day),
+                          "when the middle future first goes below your buffer",
+                          delta_color="off", delta_arrow="off")  # fmt: skip
+            with right:
+                st.metric("Below your buffer at the lowest", money(dip.below_cents),
+                          f"the middle future: {money(dip.low_cents)} on {fmt_day(dip.low_day)}, "
+                          "the Forecast page's lowest expected balance",
+                          delta_color="off", delta_arrow="off")  # fmt: skip
         small = f'<p class="la-note">{html.escape(exact_figure(s))}</p>' if s.plenty else ""
         st.markdown(
             f'<p style="margin: 0">{html.escape(sentence(s)).replace("$", "&#36;")}</p>{small}'

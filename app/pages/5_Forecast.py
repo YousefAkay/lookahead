@@ -38,7 +38,7 @@ from app.theme import (  # noqa: E402
     money_short,
     panel,
     result_panel_html,
-    safe_to_spend_card,
+    safe_to_spend_line,
     safe_version,
     scenario_legend_html,
     show_table,
@@ -269,7 +269,8 @@ if sim is not None:
 if sim is not None:
     # the same key as Home and Budgets, so a page opened after another reuses its answer
     safe_key = safe_version(forecast, db_path.stat().st_mtime)
-    safe_to_spend_card(cached_safe_to_spend(str(db_path), safe_key, account, stored_key))
+    # one line here; the full card is on Home (polish batch 2-6)
+    safe_to_spend_line(cached_safe_to_spend(str(db_path), safe_key, account, stored_key))
 
 # --- Shortfall alerts: the current one with its evidence, then the earlier ones ---
 

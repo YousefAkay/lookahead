@@ -15,6 +15,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
+from lookahead.alerts import dip_timing
 from lookahead.forecast.path import Forecast, build_forecast, everyday_spend_per_day
 from lookahead.forecast.scenario import ExtraItem, Scenario, SpendingChange, run_changed
 from lookahead.forecast.simulate import Simulation
@@ -56,6 +57,31 @@ class SafeToSpend:
     def dollars_per_day(self) -> int | None:
         """Shown rounded down to whole dollars, so rounding never moves it to the unsafe side."""
         return None if self.cents_per_day is None else self.cents_per_day // 100
+
+
+@dataclass(frozen=True)
+class MiddleDip:
+    """When there is no safe amount: the Forecast page's own figures for the middle future,
+    nothing worked out anew (polish batch 2-6, option A)."""
+
+    from_day: date  # the first day the middle future is below the buffer (the warning's "around")
+    low_day: date  # the middle future's lowest point: the "Lowest expected balance" card ...
+    low_cents: int  # ... and its amount
+    below_cents: int  # how far that lowest point is below the buffer (buffer - low_cents)
+
+
+def middle_dip(forecast: Forecast) -> MiddleDip | None:
+    """The middle future's dip below the buffer, as the Forecast page shows it (its warning's day
+    and its "Lowest expected balance"), or None when the middle future never goes below."""
+    sim = forecast.simulation
+    if sim is None:
+        return None
+    cross, _ = dip_timing(sim.days, sim.p50, forecast.buffer_cents)
+    if cross is None:
+        return None
+    k_low = min(range(len(sim.p50)), key=lambda k: (sim.p50[k], k))  # as the Forecast page does
+    low = sim.p50[k_low]
+    return MiddleDip(cross, sim.days[k_low], low, forecast.buffer_cents - low)
 
 
 def next_income_day(forecast: Forecast) -> date | None:

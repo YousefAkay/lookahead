@@ -28,6 +28,7 @@ from app.theme import (  # noqa: E402
     footer,
     link_button_html,
     money,
+    safe_to_spend_line,
     safe_version,
     tag_html,
     top_bar,
@@ -79,7 +80,6 @@ from lookahead.corrections import (  # noqa: E402
 from lookahead.db import connect  # noqa: E402
 from lookahead.demo_mode import is_demo  # noqa: E402
 from lookahead.pseudonymize import PseudonymKeyError, pseudonym_key  # noqa: E402
-from lookahead.safe_to_spend import sentence  # noqa: E402
 from lookahead.taxonomy import CATEGORIES  # noqa: E402
 from lookahead.ui import (  # noqa: E402
     DISCLAIMER,
@@ -218,8 +218,7 @@ note(
 # keyed as Home and Forecast key it (shared with them when this forecast is the 30-day one)
 safe = cached_safe_to_spend(str(db_path), safe_version(forecast, db_path.stat().st_mtime),
                             account, stored_key)  # fmt: skip
-if safe is not None:
-    note(f"Safe to spend, for all everyday spending (not changed by budgets): {sentence(safe)}")
+safe_to_spend_line(safe, "Safe to spend, for all everyday spending (not changed by budgets): ")
 
 # --- Budget alerts: recorded on this look (shown, not recorded, in demo mode) ---
 if is_demo():

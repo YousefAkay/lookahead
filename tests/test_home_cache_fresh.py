@@ -56,6 +56,19 @@ def card(at: AppTest) -> tuple[str, str]:
             metric(at, "Your usual everyday spending"))  # fmt: skip
 
 
+def safe_line(at: AppTest) -> str:
+    """The Forecast page's one Safe to spend line (polish batch 2-6), as written in the page."""
+    text = "\n".join(str(m.value) for m in at.markdown)
+    found = re.search(r'la-note">Safe to spend: (.*?) <a href', text)
+    assert found is not None
+    return found.group(1)
+
+
+def home_card_says(at: AppTest, line: str) -> bool:
+    """Home's card has the same sentence as the Forecast page's line."""
+    return any(line in str(m.value) for m in at.markdown)
+
+
 def shortfall_line(at: AppTest) -> str | None:
     """Home's 'Possible shortfall: X of simulated futures ...' chance, or None."""
     for m in at.markdown:
@@ -92,7 +105,7 @@ def test_home_follows_a_late_posting_at_once(own_db: Path) -> None:
     forecast.run()  # the same process: the Forecast page's cache is shared with Home's
     assert not forecast.exception
     assert card(home) != before
-    assert card(home) == card(forecast)
+    assert home_card_says(home, safe_line(forecast))  # the Forecast page's one line
     text = "\n".join(str(m.value) for m in forecast.markdown)
     banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
     assert banner is not None and card(home)[1] == f"{banner.group(1)}/day"
@@ -152,9 +165,9 @@ def test_a_write_while_home_builds_its_forecast_never_leaves_an_old_card(
     forecast.run()
     assert not forecast.exception
     # the banner is worked out from the Forecast page's own forecast of the new data, never
-    # cached: Home's card (and the Forecast page's, which shares its key) must say the same
+    # cached: Home's card (and the Forecast page's line, which shares its key) must say the same
     text = "\n".join(str(m.value) for m in forecast.markdown)
     banner = re.search(r"Everyday spending is about (\$[\d,]+\.\d\d) a day", text)
     assert banner is not None
     assert card(home)[1] == f"{banner.group(1)}/day"
-    assert card(home) == card(forecast)
+    assert home_card_says(home, safe_line(forecast))  # the Forecast page's one line
