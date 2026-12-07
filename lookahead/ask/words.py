@@ -9,6 +9,7 @@ The refusal and ask-back messages are fixed sentences chosen by a reason code.
 
 from calendar import month_name
 from collections.abc import Callable
+from datetime import date
 
 from lookahead.ask.plan import (
     Aggregate,
@@ -220,6 +221,13 @@ def shown_name(name: str, language: str) -> str:
     return CATEGORY_FR.get(name, name) if language == "fr" else name
 
 
+def over_so_far_words(category: str | None, month: date | None) -> str:
+    """The "did I go over" step in plain words; the run names the budget month once it is known."""
+    which = f"your {category} budget" if category else "each of your budgets"
+    when = f"in {month:%B} (the budget month)" if month else "in the budget month"
+    return f"Spent so far {when} against {which}: over or not yet."
+
+
 def budget_word(category: str) -> str:
     """A category as it reads before "budget" ("a grocery budget", "a shopping budget")."""
     return {"Groceries": "grocery"}.get(category, category.lower())
@@ -321,8 +329,7 @@ def step_words(step: object, ref: Ref = _no_ref) -> str:
                 "change (the same simulated futures).")  # fmt: skip
     if isinstance(step, Budget):
         if step.asks == "over_so_far":
-            which = f"your {step.category} budget" if step.category else "each of your budgets"
-            return f"Spent so far this month against {which}: over or not yet."
+            return over_so_far_words(step.category, None)
         return (f"Your {step.category} budget this month." if step.category
                 else "All your budgets this month.")  # fmt: skip
     if isinstance(step, SafeToSpend):

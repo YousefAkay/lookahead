@@ -987,9 +987,12 @@ def _budget(
 ) -> dict[str, Any] | None:
     if not find(r"\bbudgets?\b", q):
         return None
+    if re.search(AT + r"\w", q):
+        # "my budget at Metro": budgets are by category, never by shop, whatever the shop's
+        # stored name ("Metro", "Metro Plus", a spelling I joined): never read as the category
+        # word in it (review 2-3)
+        return None
     if find(OVER_SO_FAR, q):
-        if known_merchant_name(q, names) is not None:
-            return None  # "my budget at Metro": no budget is by merchant (review 2-3, B1)
         find(r"\b(this month|ce mois( ci)?|so far|yet|already|deja|jusqu ici)\b", q)
         over: dict[str, Any] = {"op": "budget", "name": "answer", "asks": "over_so_far"}
         category = _category(q)

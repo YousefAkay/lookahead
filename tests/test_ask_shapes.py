@@ -252,3 +252,49 @@ def test_the_other_shapes_answer_on_the_hand_account(hand: Context) -> None:
     for q in ("Risque de passer sous zéro d'ici la fin du mois ?",
               "Is there a risk I go below zero by the end of the month?"):  # fmt: skip
         assert said(q, hand).startswith("A 0% chance your balance goes below $0.00")
+
+
+@pytest.mark.parametrize(
+    ("names", "aliases"),
+    [
+        (("Metro", "Pho Tavo"), None),  # the shop stored under the category word itself
+        (("Metro Plus", "Pho Tavo"), None),  # a longer stored name
+        (("Metro Plus Plateau",), None),
+        (("Marche Quorvel 123",), {"metro": "Marche Quorvel 123"}),  # a spelling I joined
+        (("Pho Tavo",), None),  # no such shop: never the Transport budget either
+    ],
+)
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Did I go over my budget at Metro?",
+        "Did I go over my grocery budget at Metro?",
+        "Ai-je dépassé mon budget chez Metro ?",
+        "Est-ce que j'ai dépassé mon budget d'épicerie chez Metro ?",
+        "Am I going to go over my budget at Metro?",
+        "Où en est mon budget chez Metro ?",
+    ],
+)
+def test_a_budget_question_at_a_shop_is_refused(
+    question: str, names: tuple[str, ...], aliases: dict[str, str] | None
+) -> None:
+    # budgets are by category: "at / chez <name>" is never read as the category word in it
+    assert parse_question(question, names, aliases) is None
+
+
+@pytest.mark.slow
+def test_how_i_worked_it_out_names_the_budget_month(hand: Context) -> None:
+    question = "Did I go over my grocery budget?"
+    asked = ask_offline(question, hand)
+    assert asked.outcome is not None
+    assert asked.outcome.words == [
+        "1. Spent so far in the budget month against your Groceries budget: over or not yet."
+    ]  # no budget set: no month worked out
+    limit(hand, "Groceries", 10_000)
+    asked = ask_offline(question, hand)
+    assert asked.outcome is not None
+    assert asked.outcome.words == [
+        "1. Spent so far in September (the budget month) against your Groceries budget: over or "
+        "not yet."
+    ]
+    assert headline(asked).endswith("in September so far.")

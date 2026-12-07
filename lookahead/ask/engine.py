@@ -32,6 +32,7 @@ from lookahead.ask.run import (
     Refusal,
     Stop,
 )
+from lookahead.ask.words import over_so_far_words
 from lookahead.budgets import (
     budget_forecast,
     budget_month,
@@ -331,6 +332,10 @@ def _budget(step: Budget, ctx: Context, out: Outcome) -> BudgetAnswer:
     month = budget_month(fc, rows, saved)
     lines = tuple(BudgetLine(p.category, p.limit_cents, p.spent_cents, p.likely_end_cents,
                              p.chance_over, p.already_over) for p in month.paces)  # fmt: skip
+    if step.asks == "over_so_far":  # "How I worked it out" names the month, as the answer does
+        before = over_so_far_words(step.category, None)
+        out.words[:] = [w.replace(before, over_so_far_words(step.category, month.month))
+                        for w in out.words]  # fmt: skip
     return BudgetAnswer(month.month, month.data_date, lines, step.category, step.asks)
 
 
