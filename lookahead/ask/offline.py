@@ -428,14 +428,26 @@ SPEND = (
 SPEND_OUT = (r"\b(spen[dt]|spending|spends|cost|costs|paid|pay|depense[sr]?|depensee?s?|paye|"
              r"payes|coute|coutent|charged?|went to|buy|bought|achete|achetee?s?|send|sent|envoye|"
              r"blow|blew)\b")  # fmt: skip
+# "was I paid": the passive of being paid, money in; with a shop or a category ("was I paid at
+# Metro") it is not answered, never read as spending there (batch 2-4)
+PAID_TO_ME = (r"\b(was i paid|were we paid|have i been paid|i was paid|ai je ete payee?|"
+              r"j ai ete payee?)\b")  # fmt: skip
 INCOME = (r"\b(did i get paid|got paid|get paid|earn(ed)?|receive[d]?|made|gagne|recu|income|"
-          r"revenus?|salaire|did i get|i got)\b")  # fmt: skip
+          r"revenus?|salaire|did i get|i got)\b|" + PAID_TO_ME)  # fmt: skip
+# "How much is my phone bill?" / "C'est combien mon loyer ?": what a bill usually is, which no
+# offline plan gives; with no period it is not answered (it used to be an all-time total, 2-4)
+WHAT_IT_IS = (r"^(?:how much (?:is|are|(?:does|do) (?:my|the|it|they))|c est combien|"
+              r"combien (?:est|sont|coute|coutent))\b")  # fmt: skip
+# "my biggest purchases" (several): a list of the largest, not the one largest (batch 2-4)
+BIGGEST_SEVERAL = (r"\b(?:biggest|largest|plus grosses|plus gros) (?:purchases|expenses|"
+                   r"transactions|payments|achats|depenses|paiements)\b")  # fmt: skip
+SEVERAL = 5  # how many of them
 MAX_WORDS = (r"\b(largest|biggest|plus grosse?|plus gros|in one go)\b"
              r"|\bmost\b(?=.*\bin one go\b)")  # fmt: skip
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
 COUNT_WORDS = (
     r"\bhow many( times)?\b|\bcombien de fois\b|\bhow often\b"
-    r"|\bcombien (?:d|de) (?=(?:achats?|transactions?|paiements?|commandes?)\b)"
+    r"|\bcombien (?:d|de) (?=(?:achats?|transactions?|paiements?|commandes?|depenses)\b)"
 )
 # "did I make" / "j'ai faits" after a count of purchases: the purchases are the rows counted
 # ("How many purchases did I make", "Combien d'achats j'ai faits"); never "have I made" (money in)
@@ -730,6 +742,11 @@ def _spending(
             and not re.search(INCOME, q) and not re.search(PURCHASE_NOUNS, q)):  # fmt: skip
         # "How much money do I have in total?": no money in or out, nothing named (review B1)
         return None
+    if re.search(PAID_TO_ME, q) and (category not in (None, "Income") or merchant is not None):
+        return None  # "how much was I paid at Metro": money in at a shop, never its spending
+    if (period is None and re.search(WHAT_IT_IS, q)
+            and not re.search(r"\b(spending|spent|depenses|total|in total|en tout)\b", q)):
+        return None  # "how much is my phone bill": what it usually is, not an all-time total
     income = bool(re.search(INCOME, q)) and category in (None, "Income") and merchant is None
     rows = _rows(category, merchant, period, "in" if income else "out", instead, closest)
     _row_words(q, rows)
@@ -751,9 +768,22 @@ def _spending(
         # of "last month" is the period's, never "an average per month" (review B3)
         weekly = find(r"\b(weekly|a week|per week|par semaine|week|semaine)\b", rest)
         by = "week" if weekly else "month"
+        counted = re.search(COUNT_WORDS, q)
         if not find(r"\b(monthly|a month|per month|par mois|month|mois)\b", rest) and by == "month":
+            if counted:
+                return None  # a count "on average" with no period to average over (batch 2-4)
             return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                                      "measure": "average"}]}  # fmt: skip
+        if counted:  # "combien d'achats en moyenne par mois": how many a month, on average (2-4)
+            find(COUNT_WORDS, q)
+            if re.search(AMOUNT_ASKED, q):
+                return None
+            if re.search(PURCHASE_NOUNS, q):
+                find(MADE_PURCHASES, q)
+            return {"steps": [rows, {"op": "group", "name": "by_period", "source": "rows",
+                                     "by": by, "measure": "count"},
+                              {"op": "aggregate", "name": "answer", "source": "by_period",
+                               "measure": "average"}]}  # fmt: skip
         return {"steps": [rows, {"op": "group", "name": "by_period", "source": "rows", "by": by},
                           {"op": "aggregate", "name": "answer", "source": "by_period",
                            "measure": "average"}]}  # fmt: skip
@@ -794,6 +824,11 @@ def _spending(
             find(MADE_PURCHASES, q)
         if re.search(VISITS, q):
             find(GO_TO, q)
+    elif re.search(BIGGEST_SEVERAL, q):
+        find(MAX_WORDS, q)
+        find(AMOUNT_WORDS, q)
+        return {"steps": [rows, {"op": "list", "name": "answer", "source": "rows",
+                                 "order": "largest", "limit": SEVERAL}]}  # fmt: skip
     elif find(MAX_WORDS, q):
         measure = "max"
     elif find(MIN_WORDS, q):
@@ -991,6 +1026,11 @@ def _budget(
         # "my budget at Metro": budgets are by category, never by shop, whatever the shop's
         # stored name ("Metro", "Metro Plus", a spelling I joined): never read as the category
         # word in it (review 2-3)
+        return None
+    after = re.search(r"\b(?:for|on|pour|au|aux|sur)\b (.+)$", q)
+    if after and known_merchant(after.group(1), names):
+        # "my budget for Metro" / "au Metro" with a shop of that name in my data: budgets are by
+        # category, so the shop is never read as the category word in its name (batch 2-4)
         return None
     if find(OVER_SO_FAR, q):
         find(r"\b(this month|ce mois( ci)?|so far|yet|already|deja|jusqu ici)\b", q)
