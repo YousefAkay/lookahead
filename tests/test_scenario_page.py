@@ -89,14 +89,14 @@ def test_an_empty_database_says_there_is_nothing_yet(isolated: Path) -> None:
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
     at.radio[0].set_value("My data").run()
     assert not at.exception, at.exception
-    assert any("no transactions yet" in str(i.value) for i in at.info)
+    assert any("Your database has no transactions yet." in str(m.value) for m in at.markdown)
 
 
 def test_no_database_says_how_to_import() -> None:
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
     at.radio[0].set_value("My data").run()
     assert not at.exception, at.exception
-    assert any("No database found" in str(i.value) for i in at.info)
+    assert any("There is no data on this computer yet." in str(m.value) for m in at.markdown)
 
 
 def test_the_one_off_day_starts_the_day_after_the_data(isolated: Path) -> None:

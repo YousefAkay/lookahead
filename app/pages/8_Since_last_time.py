@@ -23,6 +23,7 @@ from app.theme import (  # noqa: E402
     demo_database,
     fmt_date,
     footer,
+    get_started,
     link_button_html,
     money,
     money_short,
@@ -68,7 +69,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, TITLE, None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 try:
@@ -83,7 +84,7 @@ conn = connect(db_path)  # this page records a recurring-alerts look and, on "Go
 names = accounts(conn)
 if not names:
     top_bar(bar, TITLE, None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 

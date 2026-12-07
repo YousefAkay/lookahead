@@ -26,6 +26,7 @@ from app.theme import (  # noqa: E402
     demo_database,
     fmt_date,
     footer,
+    get_started,
     money_short,
     monthly_totals,
     panel,
@@ -87,7 +88,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, "Recurring", None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 try:
@@ -102,7 +103,7 @@ conn = connect(db_path)  # this page writes your decisions
 names = accounts(conn)
 if not names:
     top_bar(bar, "Recurring", None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 

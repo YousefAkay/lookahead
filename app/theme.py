@@ -17,6 +17,7 @@ No external calls: Manrope is a file in app/static/fonts, named in .streamlit/co
 
 import html
 import re
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -1506,3 +1507,84 @@ def safe_to_spend_card(s: SafeToSpend | None, forecast: Forecast | None = None) 
             "your own past weeks: an estimate, not a promise.</p>",
             unsafe_allow_html=True,
         )
+
+
+# --- Getting started (polish batch 2-9, audit item 7) ---
+
+IMPORT_FOLDER = "data/private/raw"
+
+
+def get_started(db_path: Path, empty: bool = False) -> None:
+    """For my own data with nothing imported yet (no database, or one with no transactions):
+    what to import and how, in plain steps, instead of a bare command line."""
+    first = ("Your database has no transactions yet." if empty
+             else "There is no data on this computer yet.")  # fmt: skip
+    command = f"python -m lookahead.ingest {IMPORT_FOLDER} --db {db_path}"
+    with st.container(border=True, key="card-get-started"):
+        st.markdown("<h2>Get started</h2>", unsafe_allow_html=True)
+        st.markdown(
+            f"{first} Lookahead reads the transaction exports of a bank chequing account "
+            "(Scotiabank's CSV format for now). Everything stays on this computer.\n\n"
+            "1. **Download your transactions.** In your bank's online banking, open the "
+            "chequing account and download its transactions as CSV files. Several months or "
+            "more gives the forecast and the recurring payments more to go on.\n"
+            f"2. **Put the files in one folder:** `{IMPORT_FOLDER}`, inside the app's folder.\n"
+            "3. **Import them.** In a terminal, in the app's folder, run the line below. It "
+            "prints counts only, and rows already stored are skipped, so a file imported "
+            "twice is not counted twice.\n"
+            "4. **Come back and reload this page.** It will offer to sort your transactions "
+            "into categories."
+        )
+        st.code(command, language="bash")
+
+
+def categorize_now(db_path: Path, account: str, source: str, button: bool = True) -> None:
+    """For an account with no categories yet: a plain note and a "Categorize now" button (or,
+    on a read-only page, a link to the Transactions page, which has the button)."""
+    with st.container(border=True, key="card-categorize"):
+        st.markdown("<h2>Categories</h2>", unsafe_allow_html=True)
+        st.markdown(
+            '<p style="margin: 0">This account has no categories yet. Categorizing sorts every '
+            "transaction into a category (Groceries, Rent, ...): rules first, then a model "
+            "trained on this computer. Nothing is sent anywhere. It can take a minute.</p>",
+            unsafe_allow_html=True,
+        )
+        if not button:
+            here = html.escape(link_query("/Transactions"))
+            st.markdown(f'<p style="margin: 8px 0 0"><a href="{here}" target="_self">Categorize '
+                        "now on the Transactions page →</a></p>",
+                        unsafe_allow_html=True)  # fmt: skip
+            return
+        if st.button("Categorize now", type="primary", key="categorize_now"):
+            from lookahead.categorize import categorize_now as run
+            from lookahead.categorize import load_settings
+            from lookahead.demo import DEMO_SETTINGS
+            from lookahead.pseudonymize import PseudonymKeyError, pseudonym_key
+
+            choice = db_path.parent.parent / "eval" / "categorizer_choice.json"  # as To check
+            settings = DEMO_SETTINGS if source == "Synthetic demo" else load_settings(choice)
+            try:
+                key: bytes | None = pseudonym_key()
+            except PseudonymKeyError:
+                key = None
+            with st.spinner("Categorizing..."):
+                done = run(db_path, account, settings, key)
+            st.session_state["categorized"] = (
+                f"Categorized {done.rows:,} transactions; {done.flagged:,} are worth a look on "
+                "the To check page (estimated, never blocking)."
+            )
+            st.rerun()
+
+
+def needs_categories(conn: sqlite3.Connection, db_path: Path, account: str, source: str,
+                     button: bool = True) -> bool:  # fmt: skip
+    """True (and the Categories panel drawn) when the account has no categories yet; else
+    False, with the note from a "Categorize now" run just done, if any."""
+    from lookahead.views import has_categories
+
+    if has_categories(conn, account):
+        if "categorized" in st.session_state:
+            st.success(st.session_state.pop("categorized"))
+        return False
+    categorize_now(db_path, account, source, button)
+    return True

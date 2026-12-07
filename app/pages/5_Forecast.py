@@ -32,6 +32,7 @@ from app.theme import (  # noqa: E402
     fmt_date,
     fmt_day,
     footer,
+    get_started,
     humanize_dates,
     link_query,
     money,
@@ -107,7 +108,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, "Forecast", None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 try:
@@ -122,7 +123,7 @@ conn = connect(db_path)  # this page saves one setting: the safety buffer
 names = accounts(conn)
 if not names:
     top_bar(bar, "Forecast", None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 

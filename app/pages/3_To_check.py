@@ -22,6 +22,8 @@ from app.theme import (  # noqa: E402
     data_settings,
     demo_database,
     footer,
+    get_started,
+    needs_categories,
     panel,
     show_table,
     top_bar,
@@ -45,7 +47,7 @@ from lookahead.ui import (  # noqa: E402
     display_table,
     private_db_path,
 )
-from lookahead.views import accounts, has_categories, last_posted, transactions  # noqa: E402
+from lookahead.views import accounts, last_posted, transactions  # noqa: E402
 
 apply("To check")
 bar = st.container(key="topbar")  # the green bar: drawn into once the data date is known
@@ -58,7 +60,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, "To check", None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 key: bytes | None = None
@@ -72,7 +74,7 @@ conn = connect(db_path)  # this page writes corrections
 names = accounts(conn)
 if not names:
     top_bar(bar, "To check", None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 top_bar(bar, "To check", last_posted(conn, account), source)
@@ -82,11 +84,7 @@ st.markdown(
     "nothing is blocked; checking is optional.</p>",
     unsafe_allow_html=True,
 )
-if not has_categories(conn, account):
-    st.info(
-        "No categories yet for this account. To add them, run:\n\n"
-        f"`python -m lookahead.categorize --db {db_path} --account {account}`"
-    )
+if needs_categories(conn, db_path, account, source):
     st.stop()
 
 # --- Retrain ---

@@ -123,7 +123,7 @@ def test_without_my_data_the_page_says_how_to_import() -> None:
     at = AppTest.from_file(str(PAGE), default_timeout=90).run()
     at.radio[0].set_value("My data").run()
     assert not at.exception, at.exception
-    assert any("No database found" in str(i.value) for i in at.info)
+    assert any("There is no data on this computer yet." in str(m.value) for m in at.markdown)
 
 
 def test_home_shows_the_card_and_links_to_the_page(isolated: Path) -> None:

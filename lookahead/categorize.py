@@ -333,6 +333,25 @@ def model_dir_for(db_path: Path) -> Path | None:
     return Path(*parts[: index + 2]) / "models"
 
 
+def categorize_now(db_path: Path, account: str, settings: Settings,
+                   key: bytes | None) -> Summary:  # fmt: skip
+    """What `python -m lookahead.categorize` does, for the app's "Categorize now" button (polish
+    batch 2-9): the categorizer with the saved settings, then the saved LLM and RAG answers when
+    those are on and the pseudonym key exists. Nothing is sent anywhere."""
+    conn = connect(db_path)
+    try:
+        s = categorize(conn, account, settings, model_dir=model_dir_for(db_path))
+        if key is not None and llm_fallback.is_on(conn):  # saved answers only
+            llm_fallback.apply(conn, account, key)
+        if key is not None and categorizer_v2.load_options(conn).rag:  # saved answers only
+            from lookahead import rag_categorizer
+
+            rag_categorizer.apply(conn, account, key)
+    finally:
+        conn.close()
+    return s
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m lookahead.categorize")
     parser.add_argument("--db", type=Path, required=True)

@@ -21,6 +21,7 @@ from app.theme import (  # noqa: E402
     data_settings,
     demo_database,
     footer,
+    get_started,
     not_in_demo,
     show_table,
     tag_html,
@@ -59,7 +60,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, "Label review", None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 key: bytes | None = None
@@ -73,7 +74,7 @@ conn = connect(db_path)  # this page writes labels
 names = accounts(conn)
 if not names:
     top_bar(bar, "Label review", None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 top_bar(bar, "Label review", last_posted(conn, account), source)

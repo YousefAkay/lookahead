@@ -26,8 +26,10 @@ from app.theme import (  # noqa: E402
     demo_database,
     fmt_date,
     footer,
+    get_started,
     link_button_html,
     money,
+    needs_categories,
     safe_to_spend_line,
     safe_version,
     tag_html,
@@ -131,7 +133,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, TITLE, None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 try:
@@ -144,12 +146,13 @@ conn = connect(db_path)  # saves limits, corrections and the budget alerts' epis
 names = accounts(conn)
 if not names:
     top_bar(bar, TITLE, None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 if not has_categories(conn, account):
     top_bar(bar, TITLE, None, source)
-    st.info("Budgets need categories: run the categorizer on this account first.")
+    st.markdown(f"<h1>{TITLE}</h1>", unsafe_allow_html=True)
+    needs_categories(conn, db_path, account, source)  # Budgets are by category
     st.stop()
 
 forecast = budget_forecast(conn, account, stored_key)

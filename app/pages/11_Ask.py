@@ -29,7 +29,9 @@ from app.theme import (  # noqa: E402
     demo_database,
     fmt_date,
     footer,
+    get_started,
     link_query,
+    needs_categories,
     top_bar,
 )
 from lookahead import demo_mode  # noqa: E402
@@ -51,7 +53,7 @@ from lookahead.ui import (  # noqa: E402
     display_table,
     private_db_path,
 )
-from lookahead.views import accounts, has_categories, last_posted, transactions  # noqa: E402
+from lookahead.views import accounts, last_posted, transactions  # noqa: E402
 
 TITLE = "Ask"
 QUESTION = "ask_question"
@@ -71,7 +73,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, TITLE, None, source)
-        st.info(f"No database found at `{db_path}`. Import your exports first.")
+        get_started(db_path)
         st.stop()
 
 try:
@@ -86,7 +88,7 @@ conn = connect_readonly(db_path)  # Ask only reads
 names = accounts(conn)
 if not names:
     top_bar(bar, TITLE, None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     st.stop()
 account = account_setting(names)
 last = last_posted(conn, account)
@@ -106,8 +108,7 @@ st.markdown(
     f'<a href="{FORECAST_LINK}" target="_self">Forecast</a> page.</p>',
     unsafe_allow_html=True,
 )
-if not has_categories(conn, account):
-    st.info("Ask needs categories first: run the categorizer (Transactions page).")
+if needs_categories(conn, db_path, account, source, button=False):  # Ask only reads
     footer(DISCLAIMER)
     st.stop()
 

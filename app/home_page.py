@@ -26,6 +26,7 @@ from app.theme import (  # noqa: E402
     demo_intro_html,
     fmt_date,
     footer,
+    get_started,
     link_button_html,
     link_query,
     money,
@@ -81,16 +82,13 @@ last_day = None
 account = None
 if not db_path.exists():
     top_bar(bar, "Home", None, source)
-    st.info(
-        f"No database found at `{db_path}`. Import your exports first:\n\n"
-        f"`python -m lookahead.ingest data/private/raw --db {db_path}`"
-    )
+    get_started(db_path)
 else:
     conn = connect_readonly(db_path)
     names = accounts(conn)
     if not names:
         top_bar(bar, "Home", None, source)
-        st.info("This database has no transactions yet.")
+        get_started(db_path, empty=True)
     else:
         account = account_setting(names)
         status = import_status(conn, account)

@@ -67,7 +67,7 @@ def test_home_page_without_my_data_says_how_to_import(isolated: Path) -> None:
     at = run(HOME)
     at.radio[0].set_value("My data").run()
     assert not at.exception, at.exception
-    assert "python -m lookahead.ingest" in " ".join(str(i.value) for i in at.info)
+    assert "python -m lookahead.ingest" in " ".join(str(c.value) for c in at.code)  # Get started
 
 
 def test_transactions_page_defaults_to_the_synthetic_demo() -> None:
@@ -107,7 +107,7 @@ def test_my_data_without_a_database_explains_how_to_import() -> None:
     at = run(TRANSACTIONS)
     at.radio[0].set_value("My data").run()
     assert not at.exception
-    assert "python -m lookahead.ingest" in page_text(at)
+    assert "python -m lookahead.ingest" in " ".join(str(c.value) for c in at.code)  # Get started
     assert len(at.dataframe) == 0
 
 

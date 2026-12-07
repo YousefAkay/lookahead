@@ -18,10 +18,12 @@ import streamlit as st  # noqa: E402
 from app.theme import (  # noqa: E402
     account_setting,
     apply,
+    categorize_now,
     data_settings,
     demo_database,
     fmt_date,
     footer,
+    get_started,
     style_balance_chart,
     swipe_hint_html,
     tag_html,
@@ -62,10 +64,7 @@ else:
     db_path = private_db_path()
     if not db_path.exists():
         top_bar(bar, "Transactions", None, source)
-        st.info(
-            f"No database found at `{db_path}`. Import your exports first:\n\n"
-            f"`python -m lookahead.ingest data/private/raw --db {db_path}`"
-        )
+        get_started(db_path)
         footer(DISCLAIMER)
         st.stop()
 
@@ -83,7 +82,7 @@ conn = connect_readonly(db_path)
 names = accounts(conn)
 if not names:
     top_bar(bar, "Transactions", None, source)
-    st.info("This database has no transactions yet.")
+    get_started(db_path, empty=True)
     footer(DISCLAIMER)
     st.stop()
 
@@ -183,10 +182,9 @@ with st.container(border=True, key="card-txns"):
     if note:
         st.markdown(f'<p class="la-note">{note[3:]}</p>', unsafe_allow_html=True)
     if not categorized:
-        st.info(
-            "No categories yet for this account. To add them, run:\n\n"
-            f"`python -m lookahead.categorize --db {db_path} --account {account}`"
-        )
+        categorize_now(db_path, account, source)
+    elif "categorized" in st.session_state:  # just done with Categorize now
+        st.success(st.session_state.pop("categorized"))
     elif source == "Synthetic demo":
         st.markdown(
             '<p class="la-note">Demo categories come from a model trained on the generator\'s own '
