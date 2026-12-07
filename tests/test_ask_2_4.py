@@ -2,15 +2,16 @@
 correctly or refused, in English and French: "How much was I paid" is money in (never spending,
 and refused at a shop), "How much is my phone bill / rent" with no period is refused (it was an
 all-time total), "my budget for / on / pour / au <a shop in my data>" is refused (it read the
-category word in the shop's name), "combien de dépenses" counts, a count "on average per month"
-averages the monthly counts (it averaged dollars), and "my biggest purchases" lists the largest
-five (it gave one). "By June" / "jusqu'en juin" stay refused. Made-up data only."""
+category word in the shop's name), "combien de dépenses" counts, a count "on average" is refused
+(it averaged dollars; an average count is not an answer the offline Ask gives), and "my biggest
+purchases" lists the largest five (it gave one). "By June" / "jusqu'en juin" stay refused.
+Made-up data only."""
 
 from typing import Any
 
 import pytest
 
-from lookahead.ask.answer import ask_offline, headline
+from lookahead.ask.answer import ask_offline
 from lookahead.ask.offline import parse_question
 from lookahead.ask.plan import check_phrases, parse
 from lookahead.ask.run import Context
@@ -36,6 +37,7 @@ COUNT = {"op": "aggregate", "name": "answer", "source": "rows", "measure": "coun
         ("How much was I paid last month?", {"kind": "last_month"}),
         ("How much was I paid in September?", {"kind": "named_month", "month": 9}),
         ("Combien j'ai été payé le mois dernier ?", {"kind": "last_month"}),
+        ("How much have I been paid last month?", {"kind": "last_month"}),
         ("J'ai été payé combien le mois dernier ?", {"kind": "last_month"}),
     ],
 )
@@ -59,18 +61,11 @@ def test_combien_de_depenses_counts(question: str, merchant: str) -> None:
     ]
 
 
-def test_a_count_on_average_per_month_averages_the_counts() -> None:
-    assert plan_of("Combien d'achats en moyenne chez Metro par mois ?")["steps"] == [
-        {"op": "rows", "name": "rows", "direction": "out", "merchants": ["metro"]},
-        {"op": "group", "name": "by_period", "source": "rows", "by": "month", "measure": "count"},
-        {"op": "aggregate", "name": "answer", "source": "by_period", "measure": "average"},
-    ]
-
-
 @pytest.mark.parametrize(
     "question",
     ["What were my biggest purchases?", "What were my biggest expenses?",
-     "Show me my biggest expenses", "What were my largest transactions?"],
+     "Show me my biggest expenses", "What were my largest transactions?",
+     "Quels sont mes plus gros achats ?"],
 )  # fmt: skip
 def test_biggest_purchases_lists_five(question: str) -> None:
     assert plan_of(question)["steps"] == [
@@ -112,8 +107,16 @@ def test_the_biggest_purchase_is_still_one() -> None:
         "Est-ce que j'ai dépassé mon budget pour Metro ?",
         "Est-ce que j'ai dépassé mon budget au Metro ?",
         "Am I going to go over my budget for Metro?",
-        # a count "on average" with no period to average over
+        # a count "on average": not an answer the offline Ask gives (it averaged dollars)
         "Combien d'achats en moyenne chez Metro ?",
+        "Combien d'achats en moyenne chez Metro par mois ?",
+        "How many purchases a week on average at Metro?",
+        "How many $ do I spend on average per month at Metro?",
+        # money in at a shop or in a category
+        "How much was I paid for groceries?",
+        "Combien j'ai été payé chez Metro ?",
+        "Did I go over my budget aux Metro?",
+        "Did I go over my budget sur Metro?",
     ],
 )
 def test_refused(question: str) -> None:
@@ -150,6 +153,32 @@ def test_a_bill_with_a_period_or_a_total_still_answers(question: str) -> None:
     assert plan_of(question)["steps"][-1] == SUM
 
 
+@pytest.mark.parametrize(
+    ("question", "last"),
+    [
+        ("How much is my biggest purchase?", {"measure": "max"}),
+        ("How much is my average grocery purchase?", {"measure": "average"}),
+        ("How much does my rent cost on average?", {"measure": "average"}),
+        ("How much is my rent per month?", {"by": "month", "measure": "sum"}),
+        ("How much does my phone bill cost per month?", {"by": "month", "measure": "sum"}),
+        ("How much is my income?", {"measure": "sum"}),
+    ],
+)
+def test_how_much_is_with_what_it_asks_still_answers(question: str, last: dict[str, str]) -> None:
+    # "how much is my ..." that says which number it wants (largest, average, per month, income)
+    # is read as before
+    step = plan_of(question)["steps"][-1]
+    assert {k: step[k] for k in last} == last
+
+
+def test_biggest_purchases_keep_the_shop_and_the_period() -> None:
+    assert plan_of("What were my biggest purchases at Metro last month?")["steps"] == [
+        {"op": "rows", "name": "rows", "direction": "out", "merchants": ["metro"],
+         "period": {"kind": "last_month"}},
+        {"op": "list", "name": "answer", "source": "rows", "order": "largest", "limit": 5},
+    ]  # fmt: skip
+
+
 # --- End to end on the hand-worked account (tests/test_ask_hand.py): $10.00 at Quorvel Market
 # every day (Groceries), $100.00 to Lumen Hydro each month, no income ---
 
@@ -162,9 +191,6 @@ def test_the_answers_on_the_hand_account(hand: Context) -> None:  # noqa: F811
     for q in ("Combien de dépenses chez Quorvel Market le mois dernier ?",
               "Combien d'achats chez Quorvel Market le mois dernier ?"):  # fmt: skip
         assert said(q, hand) == "31 transactions (at Quorvel Market, last month)."
-    asked = ask_offline("Combien d'achats en moyenne chez Quorvel Market par mois ?", hand)
-    assert asked.outcome is not None and asked.outcome.kind == "answer"
-    assert "$" not in headline(asked)  # a number of purchases, not dollars
     asked = ask_offline("What were my biggest purchases?", hand)
     assert asked.outcome is not None and asked.outcome.kind == "answer"
     # the five Lumen Hydro bills

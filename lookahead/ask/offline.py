@@ -439,9 +439,14 @@ INCOME = (r"\b(did i get paid|got paid|get paid|earn(ed)?|receive[d]?|made|gagne
 WHAT_IT_IS = (r"^(?:how much (?:is|are|(?:does|do) (?:my|the|it|they))|c est combien|"
               r"combien (?:est|sont|coute|coutent))\b")  # fmt: skip
 # "my biggest purchases" (several): a list of the largest, not the one largest (batch 2-4)
-BIGGEST_SEVERAL = (r"\b(?:biggest|largest|plus grosses|plus gros) (?:purchases|expenses|"
+BIGGEST_SEVERAL = (r"\b(?:biggest|largest|plus gros) (?:purchases|expenses|"
                    r"transactions|payments|achats|depenses|paiements)\b")  # fmt: skip
 SEVERAL = 5  # how many of them
+# words that say what number "how much is my ..." asks for: a total, an average, the largest, per
+# month, money in; with one of them the question is read as before (batch 2-4)
+SAYS_WHAT = (r"\b(spending|spent|depenses|total|in total|en tout|average|moyenne|biggest|largest|"
+             r"smallest|plus grosse?s?|plus gros|plus petite?s?|monthly|weekly|a month|per month|"
+             r"a week|per week|par mois|par semaine|income|revenus?|salaire)\b")  # fmt: skip
 MAX_WORDS = (r"\b(largest|biggest|plus grosse?|plus gros|in one go)\b"
              r"|\bmost\b(?=.*\bin one go\b)")  # fmt: skip
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
@@ -745,7 +750,7 @@ def _spending(
     if re.search(PAID_TO_ME, q) and (category not in (None, "Income") or merchant is not None):
         return None  # "how much was I paid at Metro": money in at a shop, never its spending
     if (period is None and re.search(WHAT_IT_IS, q)
-            and not re.search(r"\b(spending|spent|depenses|total|in total|en tout)\b", q)):
+            and not re.search(SAYS_WHAT, q)):
         return None  # "how much is my phone bill": what it usually is, not an all-time total
     income = bool(re.search(INCOME, q)) and category in (None, "Income") and merchant is None
     rows = _rows(category, merchant, period, "in" if income else "out", instead, closest)
@@ -768,22 +773,13 @@ def _spending(
         # of "last month" is the period's, never "an average per month" (review B3)
         weekly = find(r"\b(weekly|a week|per week|par semaine|week|semaine)\b", rest)
         by = "week" if weekly else "month"
-        counted = re.search(COUNT_WORDS, q)
+        if re.search(COUNT_WORDS, q):
+            # "combien d'achats en moyenne (par mois)": an average count is not an answer the
+            # offline Ask gives; never an average of dollars either (batch 2-4)
+            return None
         if not find(r"\b(monthly|a month|per month|par mois|month|mois)\b", rest) and by == "month":
-            if counted:
-                return None  # a count "on average" with no period to average over (batch 2-4)
             return {"steps": [rows, {"op": "aggregate", "name": "answer", "source": "rows",
                                      "measure": "average"}]}  # fmt: skip
-        if counted:  # "combien d'achats en moyenne par mois": how many a month, on average (2-4)
-            find(COUNT_WORDS, q)
-            if re.search(AMOUNT_ASKED, q):
-                return None
-            if re.search(PURCHASE_NOUNS, q):
-                find(MADE_PURCHASES, q)
-            return {"steps": [rows, {"op": "group", "name": "by_period", "source": "rows",
-                                     "by": by, "measure": "count"},
-                              {"op": "aggregate", "name": "answer", "source": "by_period",
-                               "measure": "average"}]}  # fmt: skip
         return {"steps": [rows, {"op": "group", "name": "by_period", "source": "rows", "by": by},
                           {"op": "aggregate", "name": "answer", "source": "by_period",
                            "measure": "average"}]}  # fmt: skip
