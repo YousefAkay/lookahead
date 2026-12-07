@@ -1,5 +1,5 @@
 """Polish batch 2-3: questions read by their sentence shape, never by adding words to the grammar
-list. "Did I go over my grocery budget?" (this month so far, "You don't have a grocery budget
+list. "Did I go over my grocery budget?" (in September so far, "You don't have a grocery budget
 set." when there is none), a leading "show me", the passive "has been spent", "how many times per
 month", "a risk ... by the end of the month" and "how many purchases did I make", in English and
 French. Questions close to them that the parser cannot answer correctly stay refused."""
@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from lookahead.ask.answer import ask_offline, headline
+from lookahead.ask.answer import ask_offline, headline, result_table
 from lookahead.ask.offline import parse_question
 from lookahead.ask.plan import check_phrases, parse
 from lookahead.ask.run import Context
@@ -126,7 +126,7 @@ def test_how_many_purchases_did_i_make(question: str) -> None:
 @pytest.mark.parametrize(
     "question",
     [
-        # a future question, never this month so far
+        # a future question, never in September so far
         "Combien vais-je dépenser en épicerie ce mois-ci ?",
         "Combien de fois je vais chez Metro le mois prochain ?",
         "Show me my biggest purchase next month",
@@ -144,6 +144,13 @@ def test_how_many_purchases_did_i_make(question: str) -> None:
         "Montre-moi mon solde",
         "Show me how much I can spend",
         "Il y a un risque que je passe sous zéro ?",
+        # budgets are by category: a merchant named is not one (review 2-3, B1)
+        "Did I go over my budget at Metro?",
+        "Ai-je dépassé mon budget chez Metro ?",
+        # "je vais" is read only in a count of visits (review 2-3, B2)
+        "Combien je vais au total dépenser chez Metro ce mois-ci ?",
+        "Combien je vais au resto par mois ?",
+        "Combien je vais chez Metro ?",
     ],
 )
 def test_close_questions_stay_refused(question: str) -> None:
@@ -193,15 +200,15 @@ def test_over_budget_answers(hand: Context) -> None:
     assert said("Ai-je dépassé mon budget ?", hand) == "Vous n'avez aucun budget."
     limit(hand, "Groceries", 10_000)
     assert said(en, hand) == (
-        "Yes, over by $40.00: $140.00 spent of $100.00 (Groceries), this month so far."
+        "Yes, over by $40.00: $140.00 spent of $100.00 (Groceries), in September so far."
     )
     assert said(fr, hand) == (
         "Oui, dépassé de $40.00 : $140.00 dépensés sur $100.00 (Épicerie), "
-        "ce mois-ci jusqu'à présent.")  # fmt: skip
+        "en septembre jusqu'à présent.")  # fmt: skip
     limit(hand, "Groceries", 25_000)
-    assert said(en, hand) == "Not yet: $140.00 spent of $250.00 (Groceries), this month so far."
+    assert said(en, hand) == "Not yet: $140.00 spent of $250.00 (Groceries), in September so far."
     assert said(fr, hand) == (
-        "Pas encore : $140.00 dépensés sur $250.00 (Épicerie), ce mois-ci jusqu'à présent."
+        "Pas encore : $140.00 dépensés sur $250.00 (Épicerie), en septembre jusqu'à présent."
     )
     limit(hand, "Groceries", 14_000)  # exactly at the limit is not over, as the Budgets tab says
     assert said(en, hand).startswith("Not yet: $140.00 spent of $140.00")
@@ -211,6 +218,12 @@ def test_over_budget_answers(hand: Context) -> None:
     assert said("Did I go over my health budget?", hand) == (
         "You don't have a health & pharmacy budget set."
     )
+    assert said("Did I go over my entertainment budget?", hand) == (
+        "You don't have an entertainment budget set."
+    )
+    # no budget: a sentence and no table
+    asked = ask_offline("Did I go over my education budget?", hand)
+    assert asked.outcome is not None and result_table(asked.outcome.result) is None
 
 
 @pytest.mark.slow

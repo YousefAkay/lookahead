@@ -444,6 +444,11 @@ MADE_PURCHASES = r"\b(did i make|do i make|j ai faite?s?|ai je faite?s?)\b"
 # plus gros achat". Only at the start and only before a question or a "my" / "the" phrase.
 SHOW_ME = (r"^(?:show|montre|montrez)(?: me| moi)?\b"
            r"(?= (?:how|what|combien|my|mon|ma|mes|the|le|la|les)\b)")  # fmt: skip
+# French present of going somewhere, read only in a count of visits ("Combien de fois par mois je
+# vais chez Metro ?"), right before the place: in an amount question ("Combien je vais au total
+# dépenser ...") it says the future, so it stays unread there (review 2-3, B2)
+VISITS = r"\bcombien de fois\b"
+GO_TO = r"\b(?:vais|allais)\b(?= (?:chez|au|aux|a)\b)"
 # The passive: "How much has been spent on groceries?", "Combien a été dépensé en épicerie ?"
 PASSIVE_SPENT = r"\b(?:has|have|had) been\b(?= spent\b)|\ba ete\b(?= depensee?s?\b)"
 TOTAL_WORDS = r"\b(in total|altogether|en tout|overall|total|everything|average|moyenne)\b"
@@ -466,8 +471,6 @@ def _row_words(q: str, rows: dict[str, Any]) -> None:
         find(r"\b(bank|banque)\b", q)
     if rows["direction"] == "out":
         find(r"\b(did i go|go|goes|went|suis alle|alle|allee)\b", q)
-        # French present, only right before the place: "je vais chez Metro"
-        find(r"\b(?:vais|allais)\b(?= (?:chez|au|aux|a)\b)", q)
     find(r"\b(did|was|were)\b", q)
 
 
@@ -773,6 +776,8 @@ def _spending(
         by = BY.get(g.group(1) or "month", "month")
         find(r"\bshow( me)?\b", q)  # "show my spending by category": the breakdown is shown
         measure = "count" if find(COUNT_WORDS + r"|\bhow many\b|\bcombien de\b", q) else "sum"
+        if re.search(VISITS, q):
+            find(GO_TO, q)
         if measure == "sum":
             find(AMOUNT_WORDS, q)
         elif re.search(AMOUNT_ASKED, q):
@@ -787,6 +792,8 @@ def _spending(
         find(r"\b(money|argent)\b", q)  # "how many times did I spend money at Metro"
         if re.search(PURCHASE_NOUNS, q):
             find(MADE_PURCHASES, q)
+        if re.search(VISITS, q):
+            find(GO_TO, q)
     elif find(MAX_WORDS, q):
         measure = "max"
     elif find(MIN_WORDS, q):
@@ -981,6 +988,8 @@ def _budget(
     if not find(r"\bbudgets?\b", q):
         return None
     if find(OVER_SO_FAR, q):
+        if known_merchant_name(q, names) is not None:
+            return None  # "my budget at Metro": no budget is by merchant (review 2-3, B1)
         find(r"\b(this month|ce mois( ci)?|so far|yet|already|deja|jusqu ici)\b", q)
         over: dict[str, Any] = {"op": "budget", "name": "answer", "asks": "over_so_far"}
         category = _category(q)

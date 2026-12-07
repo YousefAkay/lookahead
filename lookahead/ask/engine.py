@@ -308,8 +308,11 @@ class BudgetAnswer:
     asks: str = "pace"  # "over_so_far": "did I go over?" (spent so far against the limit)
 
     def signature(self) -> tuple[Any, ...]:
-        return ("budget", tuple((b.category, b.limit_cents, b.spent_cents, b.likely_end_cents,
-                                 round(b.chance_over, 4)) for b in self.lines))  # fmt: skip
+        lines = tuple((b.category, b.limit_cents, b.spent_cents, b.likely_end_cents,
+                       round(b.chance_over, 4)) for b in self.lines)  # fmt: skip
+        if self.asks == "over_so_far":
+            return ("budget", "over_so_far", self.asked, lines)
+        return ("budget", lines)
 
 
 def _budget(step: Budget, ctx: Context, out: Outcome) -> BudgetAnswer:

@@ -20,7 +20,15 @@ from lookahead.ask.match import Match
 from lookahead.ask.offline import parse_question
 from lookahead.ask.plan import Aggregate, Compare, Plan, PlanError, Rows, check_phrases, parse
 from lookahead.ask.run import Context, Listing, Number, Outcome, Refusal, Table, run
-from lookahead.ask.words import EXAMPLES, MEASURE, budget_word, period_words, shown_name, step_ref
+from lookahead.ask.words import (
+    EXAMPLES,
+    FRENCH_MONTHS,
+    MEASURE,
+    budget_word,
+    period_words,
+    shown_name,
+    step_ref,
+)
 from lookahead.chance import chance_text
 
 CANT_YET = "I can't answer that yet."
@@ -191,7 +199,8 @@ def over_so_far(r: BudgetAnswer, language: str) -> str:
             return "Vous n'avez aucun budget." if fr else "You don't have a budget set."
         if fr:
             return f"Vous n'avez pas de budget {shown_name(r.asked, 'fr')}."
-        return f"You don't have a {budget_word(r.asked)} budget set."
+        word = budget_word(r.asked)
+        return f"You don't have {'an' if word[0] in 'aeiou' else 'a'} {word} budget set."
     lines = []
     for b in r.lines:
         name = shown_name(b.category, language)
@@ -204,7 +213,10 @@ def over_so_far(r: BudgetAnswer, language: str) -> str:
             line = (f"Pas encore : {spent} dépensés sur {limit} ({name})" if fr
                     else f"Not yet: {spent} spent of {limit} ({name})")  # fmt: skip
         lines.append(line)
-    when = "ce mois-ci jusqu'à présent" if fr else "this month so far"
+    assert r.month is not None
+    # the budget month by name: when the data ends in an earlier month, "this month" would be wrong
+    when = (f"en {FRENCH_MONTHS[r.month.month - 1]} jusqu'à présent" if fr
+            else f"in {r.month:%B} so far")  # fmt: skip
     return "; ".join(lines) + f", {when}."
 
 
