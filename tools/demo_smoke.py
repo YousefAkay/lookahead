@@ -11,21 +11,21 @@ app then cannot open anything under data/private) and a demo database in a tempo
 --url, the first page must show the "Demo with made-up data" banner, or it stops before anything
 else.
 
-Checks: every page opens with the banner and then its own heading (the banner is drawn before a
-page reads anything, so the heading is what shows the page got through), no error box and no
-browser console error (except the two health probes Streamlit's own front end sends when a page is
-opened by its own address, and, on the live link, the requests of Community Cloud's own page around
-the app, its analytics webhook included); when the banner or the heading does not come, or the
-page is still running after 180 s, a screenshot, the page's text and the console go to logs/; Home says the
-data is made up once (the banner) and opens on synthetic-C; each visitor gets their own visit id,
-kept across top-bar clicks, and each click opens its page with the address bar following; the
-pages the demo leaves out of its links (Label review, Since last time) say so; Ask
-answers a question with its steps and rows; the Scenario chart's title is inside the chart and its
-legend is one row; on Recurring, every card's "Next <date>" stays on one line, for each demo
-account at four window widths; at 1280, 768 and 390 px nothing in the header overlaps Community
-Cloud's toolbar or the gear, nothing is off-screen and nothing scrolls sideways; on a phone the
-menu lists every page on screen and opens one; the gear opens and closes the settings, with no
-pseudonymize switch on the demo.
+Checks: every page opens with the banner and then its own heading (the banner is drawn before a page
+reads anything, so the heading is what shows the page got through), no error box and no browser
+console error (except the two health probes Streamlit's own front end sends when a page is opened by
+its own address, and, on the live link, the requests of Community Cloud's own page around the app,
+its analytics webhook included); when the banner or the heading does not come, or the page is still
+running after 180 s, a screenshot, the page's text and the console go to logs/ (only once the first
+page has shown it is the demo); Home says the data is made up once (the banner) and opens on
+synthetic-C; each visitor gets their own visit id, kept across top-bar clicks, and each click opens
+its page with the address bar following; the pages the demo leaves out of its links (Label review,
+Since last time) say so; Ask answers a question with its steps and rows; the Scenario chart's title
+is inside the chart and its legend is one row; on Recurring, every card's "Next <date>" stays on one
+line, for each demo account at four window widths; at 1280, 768 and 390 px nothing in the header
+overlaps Community Cloud's toolbar or the gear, nothing is off-screen and nothing scrolls sideways;
+on a phone the menu lists every page on screen and opens one; the gear opens and closes the
+settings, with no pseudonymize switch on the demo.
 On Community Cloud the app runs in a frame inside Cloud's page; every check looks in that frame.
 Exit code 0 when every check passes.
 """
@@ -154,7 +154,9 @@ def capture(page: Page, why: str) -> list[Path]:
 def settle(page: Page) -> None:
     """Wait until the page shows the banner and its own heading, and Streamlit has finished
     running the script. The banner is drawn before the page reads anything, so the heading is
-    what shows the page itself got through; if either is missing, what is on screen is saved."""
+    what shows the page itself got through; if either is missing, what is on screen is saved.
+    (On Home the heading also comes after the demo database is opened; the script-state wait
+    below is the last proof on every page.)"""
     deadline = time.monotonic() + WAIT_MS / 1000
     for what, selector in (("demo banner", ".la-demo-banner"), ("page heading", "h1")):
         while not app(page).locator(selector).count():  # Cloud's frame may come later
@@ -199,11 +201,13 @@ def first_visit(page: Page, base: str, result: Result) -> bool:
             app(page).get_by_role("button", name=re.compile(WAKE, re.I)).click()
         if "Building the demo" in body:
             saw_building = True
-        if app(page).locator(".la-demo-banner").count():
+        # the banner comes before the build, so wait for the heading too (Home draws it after)
+        if app(page).locator(".la-demo-banner").count() and app(page).locator("h1").count():
             break
         page.wait_for_timeout(500)
     if not app(page).locator(".la-demo-banner").count():
-        capture(page, "first page no banner")
+        # not shown to be the demo: nothing is saved, only the address is printed
+        print(f"no demo banner at {page.url}", flush=True)
         result.check("the first page is the demo (banner shown)", False, "no banner: stopped")
         return False
     settle(page)

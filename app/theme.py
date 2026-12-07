@@ -569,7 +569,10 @@ p.la-swipe, [data-testid="stMarkdownContainer"] p.la-swipe {{ display: none; mar
   color: {COLORS.muted}; font-size: 13px; font-weight: 600; }}
 
 /* a jump link (See why) lands below the sticky bar, not under it */
-[id="alerts"], [id="evidence"] {{ scroll-margin-top: 96px; }}
+[id="alerts"], [id="evidence"], [id="planned"] {{ scroll-margin-top: 96px; }}
+/* on the demo the sticky block also holds the banner, so the link lands lower */
+.stApp:has(.la-demo-banner) :is([id="alerts"], [id="evidence"], [id="planned"]) {{
+  scroll-margin-top: 176px; }}
 
 /* the block that carries this stylesheet takes no room (it would add a gap above the bar) */
 [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style) {{ display: none; }}
@@ -822,17 +825,19 @@ def demo_intro_html() -> str:
 def bar_slot() -> "st.delta_generator.DeltaGenerator":
     """The place for the green bar, made right after `apply` and filled once the data is known
     (`top_bar`). On the demo the banner is drawn under it at once, before the page reads anything,
-    so every page says it is the demo even if what follows fails or takes long."""
+    so every page says it is the demo even if what follows fails or takes long. Both sit in the
+    sticky `topbar` container: the bar in a placeholder kept first, the banner under it."""
     slot = st.container(key="topbar")
+    bar = slot.empty()
     if is_demo():
-        st.markdown(demo_banner_html(), unsafe_allow_html=True)
-    return slot
+        slot.markdown(demo_banner_html(), unsafe_allow_html=True)
+    return bar
 
 
 def top_bar(slot: "st.delta_generator.DeltaGenerator", active: str, data_to: date | None,
             source: str, until: str | None = None) -> None:  # fmt: skip
-    """Draw the green bar into the container `slot` (from `bar_slot`, filled once the data is
-    known)."""
+    """Draw the green bar into the placeholder `slot` (from `bar_slot`), once the data is
+    known."""
     with slot:
         st.markdown(
             top_bar_html(active, PAGES, data_to, source, choice_query(), until),

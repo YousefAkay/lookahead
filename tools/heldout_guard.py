@@ -144,7 +144,7 @@ def code_path(path: str) -> bool:
     if rest.startswith(("/", "..")):
         return False
     parts = rest.split("/")
-    if len(parts) == 1 and TOP_FILE.match(parts[0]):  # README.md, DECISIONS.md, pyproject.toml
+    if len(parts) == 1 and TOP_FILE.match(parts[0]):  # README.md, DECISIONS.md, ruff.toml
         return True
     return parts[0] in CODE_DIRS and ".." not in parts
 
