@@ -220,6 +220,11 @@ def shown_name(name: str, language: str) -> str:
     return CATEGORY_FR.get(name, name) if language == "fr" else name
 
 
+def budget_word(category: str) -> str:
+    """A category as it reads before "budget" ("a grocery budget", "a shopping budget")."""
+    return {"Groceries": "grocery"}.get(category, category.lower())
+
+
 def closest_note(phrase: str, name: str, language: str) -> str:
     """Said whenever a misspelt word is read as the one name it is close to (polish batch 1c)."""
     if language == "fr":
@@ -315,6 +320,9 @@ def step_words(step: object, ref: Ref = _no_ref) -> str:
                 "below your buffer over the next 30 days, as things are now and with the "
                 "change (the same simulated futures).")  # fmt: skip
     if isinstance(step, Budget):
+        if step.asks == "over_so_far":
+            which = f"your {step.category} budget" if step.category else "each of your budgets"
+            return f"Spent so far this month against {which}: over or not yet."
         return (f"Your {step.category} budget this month." if step.category
                 else "All your budgets this month.")  # fmt: skip
     if isinstance(step, SafeToSpend):

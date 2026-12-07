@@ -326,6 +326,9 @@ class Budget(Strict):
     op: Literal["budget"]
     name: Name
     category: Category | None = None  # type: ignore[valid-type]  # None: every budget
+    # "pace": spent so far, likely end and chance of going over; "over_so_far": "did I go over?",
+    # answered from spent so far against the limit this month (no budget set is said, not refused)
+    asks: Literal["pace", "over_so_far"] = "pace"
 
 
 class SafeToSpend(Strict):

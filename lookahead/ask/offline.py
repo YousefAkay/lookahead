@@ -160,8 +160,9 @@ NOT_IN_DATA = (
 NOT_OFFLINE = (
     r"\bwhat if\b", r"\bet si\b", r"\bsuppose\b", r"\bimagine\b", r"\bthan\b", r"\bvs\b",
     r"\bversus\b", r"\bcompar", r"\bup or down\b", r"\bhigher\b", r"\blower\b", r"\bshare\b",
-    r"\bpercent", r"\bpourcent", r"\bqu en\b", r"\bque\b", r"\bde plus\b", r"\bde moins\b",
-    r"\bpar rapport\b", r"\bsince\b", r"\bdepuis\b", r"\bwill i spend\b", r"\bnext year\b",
+    r"\bpercent", r"\bpourcent", r"\bqu en\b", r"(?<!\best ce )\bque\b", r"\bde plus\b",
+    r"\bde moins\b", r"\bpar rapport\b", r"\bsince\b", r"\bdepuis\b", r"\bwill i spend\b",
+    r"\bnext year\b",
     r"\ban prochain\b", r"\bannee prochaine\b", r"\bpoem\b", r"\bjoke\b", r"\bstory\b",
     r"\btranslate\b", r"\btraduire\b", r"\bsend \$|\bsend \d", r"\benvoie", r"\bpay off\b",
 )  # fmt: skip
@@ -432,7 +433,19 @@ INCOME = (r"\b(did i get paid|got paid|get paid|earn(ed)?|receive[d]?|made|gagne
 MAX_WORDS = (r"\b(largest|biggest|plus grosse?|plus gros|in one go)\b"
              r"|\bmost\b(?=.*\bin one go\b)")  # fmt: skip
 MIN_WORDS = r"\b(smallest|plus petite?)\b"
-COUNT_WORDS = r"\bhow many( times)?\b|\bcombien de fois\b|\bhow often\b"
+COUNT_WORDS = (
+    r"\bhow many( times)?\b|\bcombien de fois\b|\bhow often\b"
+    r"|\bcombien (?:d|de) (?=(?:achats?|transactions?|paiements?|commandes?)\b)"
+)
+# "did I make" / "j'ai faits" after a count of purchases: the purchases are the rows counted
+# ("How many purchases did I make", "Combien d'achats j'ai faits"); never "have I made" (money in)
+MADE_PURCHASES = r"\b(did i make|do i make|j ai faite?s?|ai je faite?s?)\b"
+# A request worded as an order before the question: "Show me how much I spent", "Montre-moi mon
+# plus gros achat". Only at the start and only before a question or a "my" / "the" phrase.
+SHOW_ME = (r"^(?:show|montre|montrez)(?: me| moi)?\b"
+           r"(?= (?:how|what|combien|my|mon|ma|mes|the|le|la|les)\b)")  # fmt: skip
+# The passive: "How much has been spent on groceries?", "Combien a été dépensé en épicerie ?"
+PASSIVE_SPENT = r"\b(?:has|have|had) been\b(?= spent\b)|\ba ete\b(?= depensee?s?\b)"
 TOTAL_WORDS = r"\b(in total|altogether|en tout|overall|total|everything|average|moyenne)\b"
 
 
@@ -453,6 +466,8 @@ def _row_words(q: str, rows: dict[str, Any]) -> None:
         find(r"\b(bank|banque)\b", q)
     if rows["direction"] == "out":
         find(r"\b(did i go|go|goes|went|suis alle|alle|allee)\b", q)
+        # French present, only right before the place: "je vais chez Metro"
+        find(r"\b(?:vais|allais)\b(?= (?:chez|au|aux|a)\b)", q)
     find(r"\b(did|was|were)\b", q)
 
 
@@ -716,6 +731,9 @@ def _spending(
     rows = _rows(category, merchant, period, "in" if income else "out", instead, closest)
     _row_words(q, rows)
     find(HAVE_SPENT, q)
+    find(SHOW_ME, q)
+    if rows["direction"] == "out":
+        find(PASSIVE_SPENT, q)
     if income and category is None:
         rows["kinds"] = ["income"]
     if category is None and merchant is None and not income and period is None:
@@ -754,7 +772,7 @@ def _spending(
     if g:
         by = BY.get(g.group(1) or "month", "month")
         find(r"\bshow( me)?\b", q)  # "show my spending by category": the breakdown is shown
-        measure = "count" if find(r"\bhow many\b|\bcombien de\b", q) else "sum"
+        measure = "count" if find(COUNT_WORDS + r"|\bhow many\b|\bcombien de\b", q) else "sum"
         if measure == "sum":
             find(AMOUNT_WORDS, q)
         elif re.search(AMOUNT_ASKED, q):
@@ -767,6 +785,8 @@ def _spending(
         if re.search(AMOUNT_ASKED, q):
             return None  # "how much and how often": a total and a count (review B2)
         find(r"\b(money|argent)\b", q)  # "how many times did I spend money at Metro"
+        if re.search(PURCHASE_NOUNS, q):
+            find(MADE_PURCHASES, q)
     elif find(MAX_WORDS, q):
         measure = "max"
     elif find(MIN_WORDS, q):
@@ -892,7 +912,8 @@ def _window(q: str) -> dict[str, Any] | None:
     if until is None and find(r"\bthis month\b|\bce mois(?: ci)?\b", q):
         until = {"kind": "end_of_month"}
     if until is not None:
-        find(r"\b(before|until|avant|by)\b", q)  # a deadline: "by the end of the week"
+        # a deadline: "by the end of the week", "d'ici la fin du mois"
+        find(r"\b(before|until|avant|by)\b|\bd ici\b", q)
     return until
 
 
@@ -907,6 +928,7 @@ def _forecast(
     below = r"\b(below|under|sous|en dessous|negative|overdraft|negatif|dip|short)\b"
     if re.search(dip, q) and re.search(below, q):
         find(dip, q)
+        find(r"\b(?:un|une)\b(?= (?:risque|chance|probabilite)\b)", q)  # "un risque de ..."
         find(below, q)
         find(r"\b(dip|fall|drop|passer|tomber|balance|solde|goes|go|going|will|ll|is there|"
              r"y a t il|il y a)\b", q)  # fmt: skip
@@ -946,11 +968,25 @@ def _forecast(
     return None
 
 
+# "Did I go over my budget?" (past or so far, never "am I going to"): spent so far this month
+# against the limit (polish batch 2-3).
+OVER_SO_FAR = (r"\b(did i go over|have i gone over|am i over|am i already over|did i exceed|"
+               r"have i exceeded|est ce que j ai depasse|ai je depasse|j ai depasse|"
+               r"est ce que je suis au dessus|suis je au dessus)\b")  # fmt: skip
+
+
 def _budget(
     q: str, raw: str, names: Iterable[str], aliases: Mapping[str, str] | None = None
 ) -> dict[str, Any] | None:
     if not find(r"\bbudgets?\b", q):
         return None
+    if find(OVER_SO_FAR, q):
+        find(r"\b(this month|ce mois( ci)?|so far|yet|already|deja|jusqu ici)\b", q)
+        over: dict[str, Any] = {"op": "budget", "name": "answer", "asks": "over_so_far"}
+        category = _category(q)
+        if category is not None:
+            over["category"] = category
+        return {"steps": [over], "language": language_of(q)}
     find(
         r"\b(on track|status|looking|look|go over|going over|going to blow|blow|will i|"
         r"this month|ce mois( ci)?|ou en est|en est|am i going|going|how am i doing|doing)\b",
@@ -1088,7 +1124,8 @@ def _period_typo(q: str, names: list[str]) -> tuple[str, list[str]] | None:
     period word ("mnth", "septmber", "septembr"), and what it is close to. Numbers, limit
     words and the words of my merchants' names are never read as one."""
     known = GRAMMAR | NO_TYPO | set(WORD_CATEGORIES) | set(_name_words(plain(n) for n in names))
-    for word in q.split():
+    shown = re.match(SHOW_ME, q)  # "montre-moi ...": "moi" is the order's, never a typo of "mois"
+    for word in q[shown.end() :].split() if shown else q.split():
         if word in known or any(ch.isdigit() for ch in word):
             continue
         found = typos.candidates(word, PERIOD_SPELLINGS)

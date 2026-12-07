@@ -301,10 +301,11 @@ class BudgetLine:
 
 @dataclass(frozen=True)
 class BudgetAnswer:
-    month: date
-    data_date: date
+    month: date | None  # None: "did I go over" with no budget set (nothing worked out)
+    data_date: date | None
     lines: tuple[BudgetLine, ...]
     asked: str | None  # the category asked about (None: all)
+    asks: str = "pace"  # "over_so_far": "did I go over?" (spent so far against the limit)
 
     def signature(self) -> tuple[Any, ...]:
         return ("budget", tuple((b.category, b.limit_cents, b.spent_cents, b.likely_end_cents,
@@ -315,10 +316,10 @@ def _budget(step: Budget, ctx: Context, out: Outcome) -> BudgetAnswer:
     limits = ctx.limits if ctx.limits is not None else load_limits(ctx.conn, ctx.account)
     saved = {c: v for c, v in limits.items() if v is not None}
     if step.category is not None:
-        if step.category not in saved:
-            raise Stop("refused", Refusal("no_budget"))
-        saved = {step.category: saved[step.category]}
+        saved = {step.category: saved[step.category]} if step.category in saved else {}
     if not saved:
+        if step.asks == "over_so_far":  # "Did I go over my grocery budget?": said, not refused
+            return BudgetAnswer(None, None, (), step.category, step.asks)
         raise Stop("refused", Refusal("no_budget"))
     fc = ctx.cached("budget_forecast", lambda: budget_forecast(ctx.conn, ctx.account, ctx.key))
     if fc is None:
@@ -327,7 +328,7 @@ def _budget(step: Budget, ctx: Context, out: Outcome) -> BudgetAnswer:
     month = budget_month(fc, rows, saved)
     lines = tuple(BudgetLine(p.category, p.limit_cents, p.spent_cents, p.likely_end_cents,
                              p.chance_over, p.already_over) for p in month.paces)  # fmt: skip
-    return BudgetAnswer(month.month, month.data_date, lines, step.category)
+    return BudgetAnswer(month.month, month.data_date, lines, step.category, step.asks)
 
 
 # --- safe to spend ---

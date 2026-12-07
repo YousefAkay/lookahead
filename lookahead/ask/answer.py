@@ -20,7 +20,7 @@ from lookahead.ask.match import Match
 from lookahead.ask.offline import parse_question
 from lookahead.ask.plan import Aggregate, Compare, Plan, PlanError, Rows, check_phrases, parse
 from lookahead.ask.run import Context, Listing, Number, Outcome, Refusal, Table, run
-from lookahead.ask.words import EXAMPLES, MEASURE, period_words, step_ref
+from lookahead.ask.words import EXAMPLES, MEASURE, budget_word, period_words, shown_name, step_ref
 from lookahead.chance import chance_text
 
 CANT_YET = "I can't answer that yet."
@@ -130,6 +130,8 @@ def headline(asked: Asked) -> str:
     if isinstance(r, WhatIfAnswer):
         return _whatif(r)
     if isinstance(r, BudgetAnswer):
+        if r.asks == "over_so_far":
+            return over_so_far(r, plan.language)
         return " ".join(_budget_line(b) for b in r.lines)
     if isinstance(r, SafeAnswer):
         return r.sentence
@@ -180,6 +182,32 @@ def _budget_line(b: Any) -> str:
             f"{chance_text(b.chance_over)} chance of going over (an estimate).")  # fmt: skip
 
 
+def over_so_far(r: BudgetAnswer, language: str) -> str:
+    """ "Did I go over my budget?": spent so far this month against the limit, in the question's
+    language. Over means spent more than the limit, as the Budgets tab says it."""
+    fr = language == "fr"
+    if not r.lines:
+        if r.asked is None:
+            return "Vous n'avez aucun budget." if fr else "You don't have a budget set."
+        if fr:
+            return f"Vous n'avez pas de budget {shown_name(r.asked, 'fr')}."
+        return f"You don't have a {budget_word(r.asked)} budget set."
+    lines = []
+    for b in r.lines:
+        name = shown_name(b.category, language)
+        spent, limit = dollars(b.spent_cents), dollars(b.limit_cents)
+        if b.spent_cents > b.limit_cents:
+            over = dollars(b.spent_cents - b.limit_cents)
+            line = (f"Oui, dépassé de {over} : {spent} dépensés sur {limit} ({name})" if fr
+                    else f"Yes, over by {over}: {spent} spent of {limit} ({name})")  # fmt: skip
+        else:
+            line = (f"Pas encore : {spent} dépensés sur {limit} ({name})" if fr
+                    else f"Not yet: {spent} spent of {limit} ({name})")  # fmt: skip
+        lines.append(line)
+    when = "ce mois-ci jusqu'à présent" if fr else "this month so far"
+    return "; ".join(lines) + f", {when}."
+
+
 # --- Tables ---
 
 
@@ -202,7 +230,7 @@ def result_table(r: Any) -> pd.DataFrame | None:
             "Usual amount ($)": [x.usual_cents / 100 for x in r.lines],
             "Next expected": [f"{x.next_day:%Y-%m-%d}" for x in r.lines],
         })  # fmt: skip
-    if isinstance(r, BudgetAnswer):
+    if isinstance(r, BudgetAnswer) and r.lines:
         return pd.DataFrame({
             "Category": [b.category for b in r.lines],
             "Limit ($)": [b.limit_cents / 100 for b in r.lines],
