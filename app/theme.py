@@ -1495,13 +1495,14 @@ def safe_to_spend_card(s: SafeToSpend | None, forecast: Forecast | None = None) 
                     "forecast.")  # fmt: skip
         else:
             note = "Recurring payments and fees are counted as forecast."
-            if dip is not None:
+            if dip is not None and forecast is not None and forecast.simulation is not None:
+                days = len(forecast.simulation.days)
                 note += (" The shortfall figures are the Forecast page's middle future (the "
                          "typical one of the simulated futures, with your usual everyday "
-                         f"spending) over all {HORIZON_DAYS} forecast days.")  # fmt: skip
+                         f"spending) over all {days} forecast days.")  # fmt: skip
         st.markdown(
             f'<p style="margin: 0">{html.escape(page_sentence(s)).replace("$", "&#36;")}</p>'
-            f'{small}<p class="la-note">{html.escape(note, quote=False)} It is worked out from your own past '
-            "weeks: an estimate, not a promise.</p>",
+            f'{small}<p class="la-note">{html.escape(note, quote=False)} It is worked out from '
+            "your own past weeks: an estimate, not a promise.</p>",
             unsafe_allow_html=True,
         )
