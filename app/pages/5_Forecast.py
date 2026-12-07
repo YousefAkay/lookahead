@@ -265,9 +265,9 @@ if sim is not None:
     st.markdown(
         f'<p class="la-note">Words used here: the <strong>middle future</strong> is the middle of '
         f"the {sim.futures} simulated futures on each day (half are above it, half below); "
-        "<strong>80% of futures</strong> is the band the middle 8 in 10 of them stay in; "
-        "<strong>irregular deposits</strong> are money in that is not regular income, a refund "
-        "or a big one-time row.</p>",
+        "<strong>80% of futures</strong> is the band that holds the middle 8 in 10 of them on "
+        "each day; <strong>irregular deposits</strong> are money in that is in no recurring "
+        "series (not a refund and not a big one-time row).</p>",
         unsafe_allow_html=True,
     )
 

@@ -5,7 +5,11 @@ explains the words the cards lean on, Big one-time events is closed and short, a
 
 from pathlib import Path
 
+import pytest
+
 from tests.test_app import FORECAST, isolated, on, page_text  # noqa: F401  (the fixture)
+
+pytestmark = pytest.mark.slow
 
 
 def test_the_warning_comes_first_and_planned_items_are_added_inside_their_section(
@@ -26,8 +30,8 @@ def test_one_glossary_line_explains_the_cards_words(isolated: Path) -> None:  # 
     text = page_text(on(FORECAST, "synthetic-C"))
     assert text.count("Words used here:") == 1
     assert "the <strong>middle future</strong> is the middle of the 500 simulated futures" in text
-    assert "<strong>80% of futures</strong> is the band the middle 8 in 10" in text
-    assert "<strong>irregular deposits</strong> are money in" in text
+    assert "<strong>80% of futures</strong> is the band that holds the middle 8 in 10" in text
+    assert "<strong>irregular deposits</strong> are money in that is in no recurring" in text
 
 
 def test_big_one_time_events_is_closed_and_short(isolated: Path) -> None:  # noqa: F811
